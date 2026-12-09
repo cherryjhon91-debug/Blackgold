@@ -1,0 +1,18 @@
+node_modules
+dist
+data
+.vite
+# test builds, screenshots and working files (not source)
+*.apk
+*-apk-QR.png
+shots
+_audit.mjs
+*.pdf
+# local data and secrets
+*.db
+*.db-*
+secret.key
+wa-auth
+uploads
+.env
+.env.local

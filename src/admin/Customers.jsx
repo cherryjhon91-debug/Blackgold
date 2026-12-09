@@ -1,0 +1,108 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import DateFinder from './DateFinder.jsx';
+import { useAdmin, PageHead } from './Admin.jsx';
+import Icon from '../components/icons.jsx';
+import { Badge, Empty, FormModal, KV, Loading, PhotoInput, Search, Stat, Table, Tabs, act, confirmBox, toast, ExportButton } from '../components/ui.jsx';
+import { post, put, fileUrl, useData } from '../lib/api.js';
+import { inr, inrShort, fmtDate, fmtDateTime, daysUntil, initials, waLink } from '../lib/format.js';
+
+const KYC_DOCS = [['dl_front', 'Licence — front'], ['dl_back', 'Licence — back'], ['aadhaar_front', 'Aadhaar — front'], ['aadhaar_back', 'Aadhaar — back'], ['selfie', 'Customer photo']];
+const customerFields = [
+  { name: 'name', label: 'Full name', required: true }, { name: 'phone', label: 'Mobile number', type: 'tel', required: true }, { name: 'email', label: 'Email', type: 'email' }, { name: 'dob', label: 'Date of birth', type: 'date' },
+  { name: 'address', label: 'Address', full: true }, { name: 'city', label: 'City' }, { name: 'dl_number', label: 'Driving licence number' }, { name: 'dl_expiry', label: 'Licence valid till', type: 'date' }, { name: 'aadhaar_number', label: 'Aadhaar number' },
+  { name: 'emergency_name', label: 'Emergency contact name' }, { name: 'emergency_phone', label: 'Emergency contact number', type: 'tel' }, { name: 'notes', label: 'Internal notes', type: 'textarea', full: true },
+];
+
+export function Customers() {
+  const { can } = useAdmin();
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const kyc = params.get('kyc') || '';
+  const [q, setQ] = useState(''); const [adding, setAdding] = useState(false);
+  const [dates, setDates] = useState({ from: '', to: '' }); const [cal, setCal] = useState(false);
+  const { data } = useData(`/customers?q=${encodeURIComponent(q)}&kyc=${kyc}&from=${dates.from}&to=${dates.to}`);
+  const span = dates.from ? (dates.from === dates.to ? fmtDate(dates.from) : `${fmtDate(dates.from)} → ${fmtDate(dates.to)}`) : '';
+  return (
+    <>
+      <PageHead title="Customers" sub="Contact details, KYC documents and rental history.">
+        <Search value={q} onChange={setQ} placeholder="Name, mobile, licence no…" style={{ width: 260 }} />
+        <button className={'btn' + (cal || dates.from ? ' on' : '')} onClick={() => setCal((c) => !c)} aria-expanded={cal}><Icon name="calendar" size={16} />{span || 'Calendar'}</button>
+        <ExportButton name="customers" rows={data || []} cols={[['Name', 'name'], ['Mobile', 'phone'], ['Email', 'email'], ['City', 'city'], ['KYC', 'kyc_status'], ['Blocked', (c) => (c.blacklisted ? 'Yes' : '')], ['Joined', (c) => String(c.created_at || '').slice(0, 10)]]} />
+        {can('customers.edit') && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add customer</button>}
+      </PageHead>
+      <Tabs tabs={[['', 'All'], ['submitted', 'KYC to verify'], ['verified', 'Verified'], ['pending', 'KYC pending'], ['rejected', 'Rejected']]} value={kyc} onChange={(k) => setParams(k ? { kyc: k } : {})} />
+      {cal && <DateFinder from={dates.from} to={dates.to} onChange={(from, to) => setDates({ from, to })} />}
+      {data && (q || span) ? <p className="small muted" style={{ margin: '14px 2px 0' }}><b>{data.length}</b> customer{data.length === 1 ? '' : 's'} {span ? <>had a car on {span}</> : 'found'}{q ? <> · “{q}”</> : null}. Open a customer to see every booking they have made.</p> : null}
+      <div className="card" style={{ marginTop: 16 }}>
+        {!data ? <Loading /> : <Table rows={data} onRow={(c) => nav(`/admin/customers/${c.id}`)} empty={<Empty icon="users" title="No customers found" />} columns={[
+          { label: 'Customer', render: (c) => <span className="row"><span className="avatar">{initials(c.name)}</span><span><b>{c.name}</b>{c.blacklisted ? <> <Badge tone="crit">Blocked</Badge></> : null}<div className="small muted">{c.phone}</div></span></span> },
+          { label: 'City', render: (c) => c.city || '—' }, { label: 'KYC', render: (c) => <Badge value={c.kyc_status} /> }, { label: 'Bookings', right: true, render: (c) => c.bookings },
+          { label: 'Last booking', render: (c) => (c.last_booking_at ? fmtDate(c.last_booking_at) : '—'), nowrap: true }, { label: 'Total spent', right: true, render: (c) => inr(c.spent) }, { label: 'Joined', render: (c) => fmtDate(c.created_at), nowrap: true }]} />}
+      </div>
+      {adding && <FormModal title="Add customer" size="lg" fields={customerFields} onClose={() => setAdding(false)} submitLabel="Add customer" onSubmit={async (v) => { const r = await post('/customers', v); toast('Customer added'); nav(`/admin/customers/${r.id}`); }} />}
+    </>
+  );
+}
+
+export function CustomerDetail() {
+  const { id } = useParams();
+  const { can, reloadAlerts } = useAdmin();
+  const nav = useNavigate();
+  const { data: c, reload, error } = useData(`/customers/${id}`);
+  const [modal, setModal] = useState(null);
+  if (error) return <Empty icon="users" title="Customer not found" />;
+  if (!c) return <Loading />;
+  const edit = can('customers.edit');
+  const docs = Object.fromEntries(c.docs.map((d) => [d.kind, d.file_id]));
+  const setKyc = (status, note) => act(async () => { await post(`/customers/${id}/kyc`, { status, note }); setModal(null); reload(); reloadAlerts(); }, status === 'verified' ? 'KYC verified' : 'KYC updated');
+  const setDoc = (kind, fileId) => act(async () => { await put(`/customers/${id}`, { docs: { [kind]: fileId } }); reload(); }, 'Document saved');
+  const block = async () => {
+    if (!c.blacklisted && !(await confirmBox(`Block ${c.name}? They will not be able to make new bookings.`, { danger: true, yes: 'Block customer' }))) return;
+    act(async () => { await put(`/customers/${id}`, { blacklisted: c.blacklisted ? 0 : 1 }); reload(); }, c.blacklisted ? 'Customer unblocked' : 'Customer blocked');
+  };
+  const live = c.bookings.filter((b) => b.status !== 'cancelled');
+  const dlDays = daysUntil(c.dl_expiry);
+  return (
+    <>
+      <Link to="/admin/customers" className="row muted small" style={{ marginBottom: 12 }}><Icon name="chevL" size={15} />Customers</Link>
+      <PageHead title={<>{c.name} <Badge value={c.kyc_status}>KYC {c.kyc_status}</Badge>{c.blacklisted ? <> <Badge tone="crit">Blocked</Badge></> : null}</>} sub={`${c.phone}${c.email ? ' · ' + c.email : ''}${c.has_login ? ' · uses the customer app' : ''}`}>
+        <a className="btn" href={'tel:' + c.phone}><Icon name="phone" size={16} />Call</a>
+        <a className="btn wa" href={waLink(c.phone)} target="_blank" rel="noreferrer"><Icon name="chat" size={16} />WhatsApp</a>
+        {edit && <button className="btn" onClick={() => setModal('edit')}><Icon name="edit" size={16} />Edit</button>}
+        {edit && <button className="btn danger" onClick={block}>{c.blacklisted ? 'Unblock' : 'Block'}</button>}
+        {can('bookings.edit') && !c.blacklisted && <button className="btn primary" onClick={() => nav(`/admin/bookings?new=1&customer=${c.id}`)}><Icon name="calendar" size={16} />New booking</button>}
+      </PageHead>
+      <div className="stack loose">
+        <div className="grid g4">
+          <Stat icon="calendar" label="Bookings" value={live.length} sub={`${live.filter((b) => b.status === 'active').length} running now`} />
+          <Stat icon="wallet" label="Total paid" value={inrShort(live.reduce((s, b) => s + b.paid_amount, 0))} />
+          <Stat icon="receipt" label="Balance due" value={inr(live.filter((b) => ['active', 'completed'].includes(b.status)).reduce((s, b) => s + Math.max(0, b.status === 'active' ? b.accrued_due : b.balance), 0))} />
+          <Stat icon="shield" label="Deposit with us" value={inr(live.reduce((s, b) => s + b.deposit_held, 0))} />
+        </div>
+        <div className="card pad stack">
+          <div className="row between wrap">
+            <div><h3>KYC verification</h3><p className="small muted">{c.kyc_status === 'verified' ? `Verified ${fmtDateTime(c.kyc_verified_at)}` : c.kyc_note || 'Compare the photos with the original documents, then verify.'}</p></div>
+            {edit && <div className="row">{c.kyc_status !== 'verified' && <button className="btn primary" onClick={() => setKyc('verified')}><Icon name="check" size={16} />Verify KYC</button>}
+              {c.kyc_status !== 'rejected' && <button className="btn danger" onClick={() => setModal('reject')}>Reject</button>}</div>}
+          </div>
+          <KV items={[['Driving licence', c.dl_number], ['Licence valid till', c.dl_expiry ? <span className={dlDays < 30 ? 'warn' : ''}>{fmtDate(c.dl_expiry)}{dlDays < 0 ? ' (expired)' : ''}</span> : null], ['Aadhaar', c.aadhaar_number], ['Date of birth', fmtDate(c.dob)], ['Address', c.address], ['Emergency contact', c.emergency_name ? `${c.emergency_name} · ${c.emergency_phone || ''}` : null]]} />
+          <div className="photo-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))' }}>
+            {KYC_DOCS.map(([k, l]) => (edit ? <div key={k} className="stack tight"><PhotoInput label={l} value={docs[k]} onChange={(fid) => setDoc(k, fid)} />{docs[k] && <a className="tiny gold center" href={fileUrl(docs[k])} target="_blank" rel="noreferrer">Open full size</a>}</div>
+              : docs[k] ? <a key={k} className="photo has" href={fileUrl(docs[k])} target="_blank" rel="noreferrer"><img src={fileUrl(docs[k])} alt={l} /><span className="cap">{l}</span></a> : <div key={k} className="photo">{l}<br />not uploaded</div>))}
+          </div>
+          {c.notes && <p className="muted small">Notes: {c.notes}</p>}
+        </div>
+        <div className="card">
+          <div className="card-head"><h3>Rental history</h3></div>
+          <Table rows={c.bookings} onRow={(b) => nav(`/admin/bookings/${b.id}`)} empty={<Empty icon="calendar" title="No bookings yet" />} columns={[
+            { label: 'Booking', render: (b) => <b>{b.code}</b> }, { label: 'Vehicle', render: (b) => <>{b.brand} {b.model}<div className="small muted">{b.reg_no}</div></> }, { label: 'From', render: (b) => fmtDateTime(b.actual_start_at || b.start_at), nowrap: true },
+            { label: 'Days', render: (b) => b.bill_days }, { label: 'Total', right: true, render: (b) => inr(b.total_amount) }, { label: 'Balance', right: true, render: (b) => inr(Math.max(0, b.balance)) }, { label: 'Status', render: (b) => <Badge value={b.status} /> }]} />
+        </div>
+      </div>
+      {modal === 'edit' && <FormModal title="Edit customer" size="lg" fields={customerFields.filter((f) => f.name !== 'aadhaar_number' || !String(c.aadhaar_number || '').startsWith('X'))} initial={c} onClose={() => setModal(null)}
+        onSubmit={async (v) => { const { docs: _d, bookings, has_login, ...body } = v; await put(`/customers/${id}`, body); setModal(null); reload(); toast('Customer saved'); }} />}
+      {modal === 'reject' && <FormModal title="Reject KYC" size="sm" onClose={() => setModal(null)} submitLabel="Reject" fields={[{ name: 'note', label: 'Reason shown to the customer', type: 'textarea', full: true, required: true, placeholder: 'e.g. Licence photo is not clear. Please upload again.' }]} onSubmit={(v) => setKyc('rejected', v.note)} />}
+    </>
+  );
+}

@@ -1,0 +1,8 @@
+{
+  "appId": "in.blackgold.rentals",
+  "appName": "Black Gold",
+  "webDir": "dist",
+  "backgroundColor": "#08080a",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "always" }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "blackgold-car-rentals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n api,web -c yellow,cyan \"node --watch server/index.js\" \"vite\"",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "seed:demo": "node server/seed.js demo",
+    "seed:clean": "node server/seed.js clean",
+    "import:fleet": "node server/import-fleet.js",
+    "build:app": "vite build --mode app && node -r ./scripts/win-symlink.cjs node_modules/@capacitor/cli/bin/capacitor sync",
+    "android": "cap open android",
+    "ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "baileys": "^7.1.1",
+    "express": "^4.21.2",
+    "leaflet": "^1.9.4",
+    "multer": "^2.0.2",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "vite": "^6.0.0"
+  }
+}
