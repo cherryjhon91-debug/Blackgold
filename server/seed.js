@@ -76,7 +76,7 @@ function demo() {
   const staffIds = {};
   for (const [name, email, role] of [['Ravi Teja', 'manager@blackgold.in', 'Manager'], ['Sunitha Rao', 'finance@blackgold.in', 'Finance'], ['Imran Khan', 'ops@blackgold.in', 'Operations'], ['Kavya Reddy', 'sales@blackgold.in', 'Sales']])
     staffIds[role] = insert('users', { name, email, password_hash: pw, role_id: roleId(role), phone: '98' + ri(10000000, 99999999) });
-  setSetting('phone', '+91 90000 12345'); setSetting('whatsapp_number', '919000012345'); setSetting('email', 'hello@blackgoldrentals.in');
+  setSetting('phone', '18002966007'); setSetting('phone2', '9985699850'); setSetting('website', 'www.blackgoldrentacar.in'); setSetting('whatsapp_number', '919985699850');
 
   // Customers
   const custPw = hashPassword('customer123');

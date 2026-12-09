@@ -1,5 +1,5 @@
 // Makes the site installable and quick to reopen. Live data (/api) always comes from the server, never from the cache.
-const CACHE = 'blackgold-v3';
+const CACHE = 'blackgold-v4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

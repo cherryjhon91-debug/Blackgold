@@ -595,3 +595,40 @@ html.intro-on .hero-rig .hero-float { animation: none; opacity: 0; }
 .rc-beam.near { left: 68.5%; top: 16%; width: 62%; height: 60%; transform: rotate(8deg); background: linear-gradient(90deg, rgba(255, 240, 196, 0.6), rgba(255, 236, 180, 0.3) 35%, rgba(255, 236, 180, 0.08) 75%, transparent); clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 51%); }
 .rc-beam { left: 95.5%; top: 21%; width: 40%; height: 44%; transform: rotate(-4deg); }
 .rc-beam.near { left: 68.5%; top: 28%; width: 58%; height: 34%; transform-origin: 0 50%; transform: rotate(9deg); background: linear-gradient(90deg, rgba(255, 242, 204, 0.75), rgba(255, 236, 180, 0.42) 45%, rgba(255, 236, 180, 0.16) 80%, transparent); clip-path: polygon(0 44%, 100% 0, 100% 100%, 0 56%); }
+
+/* Phones: drop the costliest effects (soft reflections, blurred glass, large shadows) so scrolling stays smooth */
+@media (max-width: 800px) {
+  .hero-mirror, .story-mirror { display: none; }
+  .hero-art .rc, .story-car, .intro-car { filter: none; }
+  .story-hud { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(12, 12, 15, 0.92); }
+  .story-step { filter: none; }
+  .hero-halo.h2, .hero-pool { display: none; }
+}
+
+.app-get { display: flex; gap: 16px; align-items: center; padding: 14px; border: 1px solid var(--line2); border-radius: 14px; background: var(--card2); }
+.app-get img { width: 96px; height: 96px; border-radius: 8px; background: #fff; padding: 4px; flex: none; }
+
+/* ───── Speed ───── */
+/* Shorter opening film */
+.intro-car { animation-duration: 1.9s; animation-delay: 0.1s; }
+.intro-size { animation-duration: 1.9s, 0.5s; animation-delay: 0.1s, 1.95s; }
+.intro-load { animation-duration: 2.3s; }
+/* Lane dashes slide with a transform (drawn once, then only moved) instead of being repainted every frame */
+.rl .l2 { background: none; animation: none; overflow: hidden; }
+.rl .l2::after { content: ''; position: absolute; left: 0; right: -120px; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #d9b23a 0 64px, transparent 64px 120px); animation: rl-move 0.42s linear infinite; will-change: transform; }
+@keyframes rl-move { to { transform: translateX(-120px); } }
+/* Nothing in the top scene moves while it is scrolled out of view */
+.hero-scene.idle *, .hero-scene.idle *::before, .hero-scene.idle *::after { animation-play-state: paused !important; }
+/* Sections further down the page are only drawn when they come near the screen */
+.section { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+/* Phones: no see-through blur behind the top bar, no blended light layers, fewer moving specks */
+@media (max-width: 800px) {
+  .nav, .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(8, 8, 10, 0.97); }
+  .rc-beam.near, .rc-lamp, .rc-tail, .rc-hub { mix-blend-mode: normal; }
+  .story-stars i { animation: none; } .story-stars i:nth-child(n+19) { display: none; }
+  .story-streaks, .hero-streaks, .story-fog { display: none; }
+  .intro-sparks i:nth-child(n+9) { display: none; }
+  .hero-halo { animation: none; }
+  .story-ghost { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .rl .l2::after { animation: none; } }

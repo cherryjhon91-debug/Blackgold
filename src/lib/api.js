@@ -32,7 +32,8 @@ export const post = (url, body) => api(url, { method: 'POST', body: body || {} }
 export const put = (url, body) => api(url, { method: 'PUT', body: body || {} });
 export const del = (url) => api(url, { method: 'DELETE' });
 
-export const fileUrl = (id) => (id ? `${BASE}/api/files/${id}?token=${token.get() || ''}` : null);
+// w = the width the picture is shown at: the server then sends a small WebP copy instead of the full photo.
+export const fileUrl = (id, w) => (id ? `${BASE}/api/files/${id}?token=${token.get() || ''}${w ? '&w=' + w : ''}` : null);
 
 // Phone photos are large; shrink them in the browser before upload.
 async function shrink(file, max = 1600) {

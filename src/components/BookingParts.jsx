@@ -90,7 +90,7 @@ export function InvoiceModal({ b, onClose }) {
     <Modal title={`Invoice ${b.code}`} size="lg" onClose={onClose} footer={<button className="btn primary" onClick={() => window.print()}><Icon name="printer" size={16} />Print / Save PDF</button>}>
       <div className="invoice">
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20 }}>
-          <div><img className="doc-logo" src="/logo-sm.png" alt="" /><h2>{c.company_name}</h2><div className="muted">{c.address}<br />{c.phone}{c.email ? ' · ' + c.email : ''}{c.gstin ? <><br />GSTIN: {c.gstin}</> : null}</div></div>
+          <div><img className="doc-logo" src="/logo-sm.webp" alt="" /><h2>{c.company_name}</h2><div className="muted">{c.address}<br />{[c.phone, c.phone2, c.website, c.email].filter(Boolean).join(' · ')}{c.gstin ? <><br />GSTIN: {c.gstin}</> : null}</div></div>
           <div className="right"><h3>INVOICE</h3><div className="muted">{b.code}<br />{fmtDate(b.actual_end_at || new Date())}</div></div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20, margin: '22px 0' }}>

@@ -5,6 +5,7 @@ import { RealCar } from '../components/CarArt.jsx';
 import { Badge, Empty, Form, Loading, Stat, toast } from '../components/ui.jsx';
 import { SegBar, Sparkline, SERIES } from '../components/charts.jsx';
 import { api, post, token, useData, STAFF_APP } from '../lib/api.js';
+import AppDownloads from '../components/AppDownloads.jsx';
 import Desk from './Desk.jsx';
 import Locations from './Locations.jsx';
 import { inr, inrShort, fmtDateTime, fmtDay, ago, initials, cap } from '../lib/format.js';
@@ -237,6 +238,7 @@ function Dashboard() {
             )}
           </div>
         </div>
+        <AppDownloads />
       </div>
     </>
   );

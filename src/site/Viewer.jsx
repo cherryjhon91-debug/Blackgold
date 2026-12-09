@@ -42,7 +42,7 @@ function Spin({ frames, alt, auto, onTouch }) {
   const key = (e) => { if (e.key === 'ArrowRight') { set(pos.current + 1); onTouch(); } if (e.key === 'ArrowLeft') { set(pos.current - 1); onTouch(); } };
   return (
     <div className="v360 spin frames" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} tabIndex={0} role="img" aria-label={`${alt}, 360 degree view. Drag or use the arrow keys to turn the car.`}>
-      {frames.map((p, k) => <img key={p.file_id} src={fileUrl(p.file_id)} alt="" className={k === i ? 'on' : ''} draggable="false" />)}
+      {frames.map((p, k) => <img key={p.file_id} src={fileUrl(p.file_id, 800)} alt="" className={k === i ? 'on' : ''} draggable="false" />)}
       <span className="pill gold tl">360° view</span>
       <span className={'v360-hint' + (auto ? '' : ' off')} aria-hidden="true"><b>360°</b> Drag to turn the car</span>
       <div className="v360-ring" aria-hidden="true"><i style={{ transform: `rotate(${(pos.current / n) * 360}deg)` }} /></div>
@@ -84,7 +84,7 @@ export default function CarViewer({ v }) {
       <div className="v360-wrap">
         {cur.spin ? <Spin frames={frames} alt={name} auto={auto} onTouch={() => setAuto(false)} /> : (
           <div className={'v360' + (n > 1 ? ' spin' : '')} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} tabIndex={n > 1 ? 0 : -1} role="group" aria-label={`${name} photos`}>
-            {singles.map((p) => <img key={p.file_id} src={fileUrl(p.file_id)} alt={p === cur ? `${name} — ${label(p.angle) || 'photo'}` : ''} className={p === cur ? 'on' : ''} draggable="false" loading="lazy" />)}
+            {singles.map((p) => <img key={p.file_id} src={fileUrl(p.file_id, 960)} alt={p === cur ? `${name} — ${label(p.angle) || 'photo'}` : ''} className={p === cur ? 'on' : ''} draggable="false" loading="lazy" />)}
             {v.featured ? <span className="pill gold tl"><Icon name="star" size={11} />Featured</span> : null}
             {n > 1 && <span className="pill tr">{label(cur.angle) ? `${label(cur.angle)} · ` : ''}{at + 1} / {n}</span>}
             {n > 1 && !frames.length && <span className={'v360-hint' + (touched ? ' off' : '')} aria-hidden="true">Drag to see the other sides</span>}
@@ -101,7 +101,7 @@ export default function CarViewer({ v }) {
           <div className="gal-thumbs">
             {items.map((p, k) => (
               <button key={p.spin ? 'spin' : p.file_id} className={(k === at ? 'on' : '') + (p.spin ? ' is360' : '')} onClick={() => { setPlay(false); go(k); }} aria-label={p.spin ? '360 degree view' : label(p.angle) || `Photo ${k + 1}`}>
-                <img src={fileUrl(p.spin ? frames[0].file_id : p.file_id)} alt="" loading="lazy" /><span>{p.spin ? '360°' : label(p.angle) || 'Photo'}</span>
+                <img src={fileUrl(p.spin ? frames[0].file_id : p.file_id, 320)} alt="" loading="lazy" /><span>{p.spin ? '360°' : label(p.angle) || 'Photo'}</span>
               </button>
             ))}
           </div>

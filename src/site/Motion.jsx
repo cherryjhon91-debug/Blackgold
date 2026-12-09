@@ -10,13 +10,15 @@ const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
 /* ───────── Opening film: plays once each time the site is opened ───────── */
 export function Intro() {
-  const [stage, setStage] = useState(() => (sessionStorage.getItem('bg_intro') || calm() ? 'gone' : 'play'));
+  // The opening film plays once a day on each phone or computer; after that the site opens straight away.
+  const today = new Date().toDateString();
+  const [stage, setStage] = useState(() => (sessionStorage.getItem('bg_intro') || localStorage.getItem('bg_intro_day') === today || calm() ? 'gone' : 'play'));
   useEffect(() => {
     if (stage !== 'play') return undefined;
-    sessionStorage.setItem('bg_intro', '1');
+    sessionStorage.setItem('bg_intro', '1'); localStorage.setItem('bg_intro_day', today);
     document.documentElement.classList.add('intro-on');
-    const a = setTimeout(() => setStage('lift'), 3300);
-    const b = setTimeout(() => { setStage('gone'); document.documentElement.classList.remove('intro-on'); }, 4150);
+    const a = setTimeout(() => setStage('lift'), 2500);
+    const b = setTimeout(() => { setStage('gone'); document.documentElement.classList.remove('intro-on'); }, 3200);
     return () => { clearTimeout(a); clearTimeout(b); document.documentElement.classList.remove('intro-on'); };
   }, []);
   if (stage === 'gone') return null;
@@ -28,7 +30,7 @@ export function Intro() {
       <div className="intro-mark">
         <div className="intro-crown">
           <span className="intro-ring" /><span className="intro-ring r2" />
-          <img className="intro-logo" src="/logo.png" alt="Black Gold Rent A Car" width="1716" height="670" draggable="false" />
+          <img className="intro-logo" src="/logo.webp" alt="Black Gold Rent A Car" width="900" height="351" draggable="false" />
         </div>
         <div className="intro-tag">Self-drive car rentals</div>
       </div>

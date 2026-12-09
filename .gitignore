@@ -16,3 +16,8 @@ wa-auth
 uploads
 .env
 .env.local
+
+# server access keys
+*.key
+*.key.pub
+*.pem

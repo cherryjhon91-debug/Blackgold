@@ -141,7 +141,7 @@ function CarPhotos({ v, edit, reload }) {
   const cover = (p) => edit && p.file_id !== v.image_file_id && act(async () => { await post(`/vehicle-photos/${p.id}/cover`); reload(); }, 'Cover photo changed');
   const Tile = ({ p }) => (
     <div className="photo has" style={{ cursor: edit ? 'pointer' : 'default' }} onClick={() => cover(p)}>
-      <img src={fileUrl(p.file_id)} alt={ANGLES.find((x) => x.value === p.angle)?.label || 'Photo'} loading="lazy" />
+      <img src={fileUrl(p.file_id, 480)} alt={ANGLES.find((x) => x.value === p.angle)?.label || 'Photo'} loading="lazy" />
       {p.file_id === v.image_file_id && <span className="cap top">Cover</span>}
       {edit && <AngleSelect p={p} url={`/vehicle-photos/${p.id}`} reload={reload} />}
       {edit && <button className="photo-x" onClick={(e) => { e.stopPropagation(); remove(p); }} aria-label="Remove photo"><Icon name="x" size={13} /></button>}
@@ -198,7 +198,7 @@ function ModelPhotos({ v, edit, reload }) {
       <div className="photo-grid">
         {v.model_photos.map((p, i) => (
           <div className="photo has" key={p.id} style={{ cursor: 'default' }}>
-            <img src={fileUrl(p.file_id)} alt={`Photo ${i + 1}`} loading="lazy" />
+            <img src={fileUrl(p.file_id, 480)} alt={`Photo ${i + 1}`} loading="lazy" />
             {i === 0 && <span className="cap top">Cover</span>}
             {edit && <AngleSelect p={p} url={`/model-photos/${p.id}`} reload={reload} />}
             {edit && <button className="photo-x" onClick={() => remove(p)} aria-label="Remove photo"><Icon name="x" size={13} /></button>}

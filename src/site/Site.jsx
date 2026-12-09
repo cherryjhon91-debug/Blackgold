@@ -10,6 +10,7 @@ import { quote, rentalDays, tierRate } from '../../shared/pricing.js';
 import { Intro, Reveal, ScrollBar, ScrollStory } from './Motion.jsx';
 import CarViewer from './Viewer.jsx';
 import { adCampaign } from '../lib/track.js';
+import AppDownloads from '../components/AppDownloads.jsx';
 
 const SiteCtx = createContext(null);
 export const useSite = () => useContext(SiteCtx);
@@ -41,8 +42,10 @@ export function SiteLayout() {
           <div className="stack tight"><Logo small /><span>{company.address}</span></div>
           <div className="row wrap" style={{ gap: 22 }}>
             {company.phone && <a href={'tel:' + company.phone}>{company.phone}</a>}
+            {company.phone2 && <a href={'tel:' + company.phone2}>{company.phone2}</a>}
+            {company.website && <a href={(/^https?:/.test(company.website) ? company.website : 'https://' + company.website)} target="_blank" rel="noreferrer">{company.website}</a>}
             {company.email && <a href={'mailto:' + company.email}>{company.email}</a>}
-            <Link to="/fleet">Fleet</Link><Link to="/account">My bookings</Link><Link to="/credits">Photo credits</Link><Link to="/admin">Staff login</Link>
+            <Link to="/fleet">Fleet</Link><Link to="/account">My bookings</Link><Link to="/admin">Staff login</Link>
           </div>
           <span>© {new Date().getFullYear()} {company.company_name}</span>
           
@@ -189,13 +192,16 @@ export function Home() {
             <p className="muted">Long-term rental, corporate requirement or a special car for an occasion — send a message and our team will get back with the best price.</p>
             <div className="stack tight muted">
               {company.address && <span className="row"><Icon name="pin" style={{ color: 'var(--gold)' }} />{company.address}</span>}
-              {company.phone && <a className="row" href={'tel:' + company.phone}><Icon name="phone" style={{ color: 'var(--gold)' }} />{company.phone}</a>}
+              {company.phone && <a className="row" href={'tel:' + company.phone}><Icon name="phone" style={{ color: 'var(--gold)' }} />{company.phone}{company.phone2 ? ' (toll-free)' : ''}</a>}
+              {company.phone2 && <a className="row" href={'tel:' + company.phone2}><Icon name="phone" style={{ color: 'var(--gold)' }} />{company.phone2}</a>}
+              {company.website && <a className="row" href={(/^https?:/.test(company.website) ? company.website : 'https://' + company.website)} target="_blank" rel="noreferrer"><Icon name="home" style={{ color: 'var(--gold)' }} />{company.website}</a>}
             </div>
             {company.whatsapp_number && <a className="btn wa lg" style={{ alignSelf: 'start' }} href={waLink(company.whatsapp_number, 'Hi, I want to rent a car')} target="_blank" rel="noreferrer"><Icon name="chat" />Chat on WhatsApp</a>}
           </Reveal>
           <Reveal className="card pad" delay={0.12}><EnquiryForm /></Reveal>
         </div>
       </section>
+      <section className="section" id="apps" style={{ paddingTop: 40 }}><div className="container"><AppDownloads /></div></section>
     </>
   );
 }
@@ -338,11 +344,11 @@ function Gallery({ v }) {
   return (
     <div className="stack tight rise">
       <div className="car-stage" style={{ borderRadius: 20, border: '1px solid var(--line)', aspectRatio: '16/9' }}>
-        <img src={fileUrl(photos[at])} alt={`${v.brand} ${v.model} photo ${at + 1}`} />
+        <img src={fileUrl(photos[at], 960)} alt={`${v.brand} ${v.model} photo ${at + 1}`} />
         {v.featured ? <span className="pill gold tl"><Icon name="star" size={11} />Featured</span> : null}
         {n > 1 && <><button className="gal-nav l" onClick={() => setI((at - 1 + n) % n)} aria-label="Previous photo"><Icon name="chevL" /></button><button className="gal-nav r" onClick={() => setI((at + 1) % n)} aria-label="Next photo"><Icon name="chevR" /></button><span className="pill tr">{at + 1} / {n}</span></>}
       </div>
-      {n > 1 && <div className="gal-thumbs">{photos.map((p, k) => <button key={p} className={k === at ? 'on' : ''} onClick={() => setI(k)} aria-label={`Photo ${k + 1}`}><img src={fileUrl(p)} alt="" loading="lazy" /></button>)}</div>}
+      {n > 1 && <div className="gal-thumbs">{photos.map((p, k) => <button key={p} className={k === at ? 'on' : ''} onClick={() => setI(k)} aria-label={`Photo ${k + 1}`}><img src={fileUrl(p, 320)} alt="" loading="lazy" /></button>)}</div>}
     </div>
   );
 }

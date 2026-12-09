@@ -56,5 +56,5 @@ export default function Icon({ name, size = 18, stroke = 2, style, className }) 
 
 // The company logo plate (public/logo.png, cut from the owner's artwork). "big" is for the sign-in and print headers.
 export const Logo = ({ small, big }) => (
-  <span className={'logo' + (small ? ' sm' : big ? ' big' : '')}><img src={big ? '/logo.png' : '/logo-sm.png'} alt="Black Gold Rent A Car" width="1716" height="670" draggable="false" /></span>
+  <span className={'logo' + (small ? ' sm' : big ? ' big' : '')}><img src={big ? '/logo.webp' : '/logo-sm.webp'} alt="Black Gold Rent A Car" width="1716" height="670" draggable="false" /></span>
 );

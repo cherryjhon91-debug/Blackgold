@@ -1,7 +1,10 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { fileUrl } from '../lib/api.js';
 import Icon from './icons.jsx';
 import carPhoto from '../assets/car-drive.webp';
+import carPhotoSm from '../assets/car-drive-sm.webp';
+// Phones get the small copy of the picture (a third of the size); wide screens the full one.
+const CAR_SET = { srcSet: `${carPhotoSm} 760w, ${carPhoto} 1350w`, sizes: '(max-width: 800px) 92vw, 620px' };
 
 // The owner's car picture, cut out of its studio background and facing right, so it can drive across the page.
 // The wheels get a turning shine laid exactly over the rims (the photo is at an angle, so each one is an ellipse).
@@ -14,11 +17,11 @@ export function RealCar({ spin = false, glow = false, flip = false }) {
   return (
     <div className={'rc' + (flip ? ' flip' : '')} role="img" aria-label="Black sports car" style={{ aspectRatio: `${w} / ${h}` }}>
       {glow && <span className="rc-beam car-lamp" />}
-      <img src={carPhoto} alt="" draggable="false" width={w} height={h} />
+      <img src={carPhoto} {...CAR_SET} alt="" draggable="false" width={w} height={h} decoding="async" />
       {spin && wheels.map(([cx, cy, rx, ry]) => (
         <span key={cx} className="rc-hub" style={{ left: pct((cx - ry) / w), top: pct((cy - ry) / h), width: pct((2 * ry) / w), transform: `scaleX(${(rx / ry).toFixed(3)})` }}>
           {/* the rim itself, taken from the photo, turning inside its own outline */}
-          <i className={'rc-spin ' + (spin === 'scroll' ? 'roll' : 'auto')}><img src={carPhoto} alt="" draggable="false" style={{ position: 'absolute', maxWidth: 'none', width: pct(w / (2 * rx)), height: pct(h / (2 * ry)), left: pct(-(cx - rx) / (2 * rx)), top: pct(-(cy - ry) / (2 * ry)) }} /></i>
+          <i className={'rc-spin ' + (spin === 'scroll' ? 'roll' : 'auto')}><img src={carPhoto} {...CAR_SET} alt="" draggable="false" style={{ position: 'absolute', maxWidth: 'none', width: pct(w / (2 * rx)), height: pct(h / (2 * ry)), left: pct(-(cx - rx) / (2 * rx)), top: pct(-(cy - ry) / (2 * ry)) }} /></i>
         </span>
       ))}
       {glow && <><span className="rc-beam near car-lamp" /><span className="rc-lamp car-lamp" /><span className="rc-lamp far car-lamp" /><span className="rc-tail car-tail" /><span className="rc-rev car-rev" /></>}
@@ -108,14 +111,21 @@ export function CarSvg({ category = 'sedan', color = '#1c1d22', spin = false, gl
 // Shows the vehicle's real photo. A car with no photo yet gets a plain "photo not added" tile — never a drawing.
 export default function CarArt({ vehicle, spin, glow, style }) {
   const photo = vehicle?.image_file_id || vehicle?.cover_file_id;
-  if (photo) return <img src={fileUrl(photo)} alt={`${vehicle.brand} ${vehicle.model}`} loading="lazy" style={style} />;
+  if (photo) return <img src={fileUrl(photo, 480)} alt={`${vehicle.brand} ${vehicle.model}`} loading="lazy" decoding="async" style={style} />;
   return <div className="car-none" style={style}><Icon name="camera" size={26} /><span>Photo not added yet</span></div>;
 }
 
 // Hero scene: the car "driving" over an animated road.
 export function HeroScene() {
+  // Everything in the scene stops moving while it is scrolled out of view, so the rest of the page scrolls smoothly.
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) return undefined;
+    const io = new IntersectionObserver(([e]) => ref.current?.classList.toggle('idle', !e.isIntersecting)); io.observe(ref.current);
+    return () => io.disconnect();
+  }, []);
   return (
-    <div className="hero-scene" aria-hidden="true">
+    <div className="hero-scene" aria-hidden="true" ref={ref}>
       <div className="hero-halo" /><div className="hero-halo h2" />
       <div className="hero-streaks">{[12, 30, 46, 63].map((top, i) => <i key={top} style={{ top: top + '%', width: 18 + i * 3 + '%', animationDelay: i * 0.27 + 's', animationDuration: 1 + (i % 3) * 0.25 + 's' }} />)}</div>
       <div className="hero-road"><div className="hero-plane" /><div className="hero-pool" /></div>

@@ -12,6 +12,9 @@ import { ensureBase } from './seed.js';
 import { mountIntegrations, storeWhatsAppMessage, modelPhotos, COVER_SQL, INTEGRATION_KEYS, bookingCharges, bookingAgreement, saveAgreement } from './integrations.js';
 import { initWhatsApp, whatsappStatus, connectWhatsApp, logoutWhatsApp, sendWhatsApp } from './whatsapp.js';
 import { makeBot, pauseBot } from './bot.js';
+// Photo resizing (optional: without it the original photo is sent)
+const sharp = await import('sharp').then((m) => m.default).catch(() => null);
+const THUMBS = path.join(UPLOADS, '.thumbs'); const THUMB_W = [320, 480, 640, 800, 960, 1280];
 
 ensureBase();
 const app = express();
@@ -42,7 +45,7 @@ const need = (obj, ...keys) => { for (const k of keys) if (obj[k] === undefined 
 const int = (v) => Math.round(Number(v) || 0);
 const tiers = () => all('SELECT * FROM tiers ORDER BY min_days');
 const TRACK_KEYS = ['ga4_id', 'google_ads_id', 'google_ads_label', 'meta_pixel_id']; // public by nature: they are part of the web page
-const PUBLIC_SETTINGS = ['company_name', 'phone', 'whatsapp_number', 'email', 'address', 'city', 'tagline'];
+const PUBLIC_SETTINGS = ['company_name', 'phone', 'phone2', 'website', 'whatsapp_number', 'email', 'address', 'city', 'tagline'];
 const companyInfo = () => Object.fromEntries(PUBLIC_SETTINGS.map((k) => [k, setting(k)]));
 
 /* ───────── Auth ───────── */
@@ -91,7 +94,7 @@ app.post('/api/upload', (req, _res, next) => (req.staff || req.customer ? next()
     owner_kind: req.staff ? 'staff' : 'customer', owner_id: (req.staff || req.customer).id });
   return { id };
 }));
-app.get('/api/files/:id', h((req, res) => {
+app.get('/api/files/:id', h(async (req, res) => {
   const f = get('SELECT * FROM files WHERE id=?', req.params.id);
   if (!f) bad('Not found', 404);
   if (f.visibility !== 'public' && !req.staff) {
@@ -101,9 +104,23 @@ app.get('/api/files/:id', h((req, res) => {
       `SELECT 1 FROM bookings b WHERE b.customer_id=? AND (b.id IN(SELECT i.booking_id FROM inspections i JOIN inspection_photos p ON p.inspection_id=i.id WHERE p.file_id=?) OR b.id IN(SELECT booking_id FROM damages WHERE file_id=?))`, c.id, f.id, f.id));
     if (!ok) bad('Not allowed', 403);
   }
-  res.setHeader('Cache-Control', f.visibility === 'public' ? 'public, max-age=86400' : 'private, max-age=3600');
+  // A photo never changes once uploaded (a new upload gets a new number), so browsers may keep public ones for a month.
+  res.setHeader('Cache-Control', f.visibility === 'public' ? 'public, max-age=2592000, immutable' : 'private, max-age=3600');
+  const send = (file, mime) => new Promise((resolve, reject) => res.type(mime || 'application/octet-stream').sendFile(file, (err) => (err ? reject(err) : resolve())));
+  // ?w=640 asks for a smaller copy: made once, kept in uploads/.thumbs, and sent as WebP. Phones then load a few KB instead of the full photo.
+  const w = THUMB_W.find((x) => x >= Number(req.query.w));
+  if (w && sharp && /^image\/(jpe?g|png|webp)$/.test(f.mime || '')) {
+    const small = path.join(THUMBS, `${f.id}-${w}.webp`);
+    try {
+      if (!fs.existsSync(small)) {
+        fs.mkdirSync(THUMBS, { recursive: true }); const tmp = small + '.' + crypto.randomBytes(4).toString('hex');
+        await sharp(path.join(UPLOADS, f.path)).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 70, effort: 5 }).toFile(tmp); fs.renameSync(tmp, small);
+      }
+      return await send(small, 'image/webp');
+    } catch (e) { if (res.headersSent) throw e; }
+  }
   // Wait until the file has gone out, otherwise the wrapper above would answer with JSON first.
-  return new Promise((resolve, reject) => res.type(f.mime || 'application/octet-stream').sendFile(path.join(UPLOADS, f.path), (err) => (err ? reject(err) : resolve())));
+  return send(path.join(UPLOADS, f.path), f.mime);
 }));
 
 /* ───────── Public site ───────── */
@@ -866,7 +883,8 @@ app.post('/api/whatsapp/bot/test', staff('settings.view'), h((req) => ({ replies
 /* ───────── Static app + errors ───────── */
 const dist = path.join(ROOT, 'dist');
 if (fs.existsSync(dist)) {
-  app.use(express.static(dist, { index: false }));
+  // Files under /assets have a fingerprint in their name, so they can be kept for a year; the rest for a day (never the service worker).
+  app.use(express.static(dist, { index: false, setHeaders: (res, file) => res.setHeader('Cache-Control', file.split(path.sep).includes('assets') ? 'public, max-age=31536000, immutable' : file.endsWith('sw.js') || file.split(path.sep).includes('apps') ? 'no-cache' : 'public, max-age=86400') }));
   // The page itself: Google's site-verification tag (Admin → Settings → API keys) is added to it when set.
   app.get(/^\/(?!api\/).*/, (_req, res) => {
     const code = setting('google_site_verification'); let html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');

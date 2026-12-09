@@ -6,6 +6,7 @@ import CarArt from '../components/CarArt.jsx';
 import { Badge, Loading, Modal, Tabs, Form, PhotoInput, toast, act, confirmBox } from '../components/ui.jsx';
 import { BookingStepper, Bill, PaymentList, InspectionView, InvoiceModal, NoBookings, ChargeList } from '../components/BookingParts.jsx';
 import { AgreementModal } from '../components/Agreement.jsx';
+import AppDownloads from '../components/AppDownloads.jsx';
 import { api, post, put, useData } from '../lib/api.js';
 import { inr, fmtDateTime, num } from '../lib/format.js';
 
@@ -47,6 +48,7 @@ export default function Account() {
                 { name: 'address', label: 'Address', full: true }, { name: 'emergency_name', label: 'Emergency contact name' }, { name: 'emergency_phone', label: 'Emergency contact number', type: 'tel' }]} />
           </div>
         )}
+        <AppDownloads />
       </div>
     </section>
   );
