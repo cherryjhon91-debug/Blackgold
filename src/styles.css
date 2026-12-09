@@ -632,3 +632,14 @@ html.intro-on .hero-rig .hero-float { animation: none; opacity: 0; }
   .story-ghost { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .rl .l2::after { animation: none; } }
+
+/* Phones: a roomier top bar with bigger buttons that are easy to hit, and the date kept on one line */
+@media (max-width: 800px) {
+  .topbar { height: 68px; padding: 0 12px; gap: 8px; }
+  .topbar .iconbtn { width: 48px; height: 48px; border-radius: 12px; color: var(--text); }
+  .topbar .iconbtn svg { width: 24px; height: 24px; }
+  .topbar > .mono { font-size: 11px; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .topbar > .row { gap: 6px; flex: none; }
+}
+.date-short { display: none; }
+@media (max-width: 800px) { .date-long { display: none; } .date-short { display: inline; } }

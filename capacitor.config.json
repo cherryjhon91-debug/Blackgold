@@ -3,6 +3,16 @@
   "appName": "Black Gold",
   "webDir": "dist",
   "backgroundColor": "#08080a",
-  "android": { "allowMixedContent": false },
-  "ios": { "contentInset": "always" }
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "always"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DARK"
+    }
+  }
 }

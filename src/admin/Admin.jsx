@@ -99,7 +99,7 @@ function Shell({ user, onSignOut }) {
         <div style={{ minWidth: 0 }}>
           <header className="topbar">
             <button className="iconbtn only-mobile" onClick={() => setOpen(true)} aria-label="Menu"><Icon name="menu" /></button>
-            <span className="mono dim">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+            <span className="mono dim"><span className="date-long">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span className="date-short">{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
             <div className="row">
               <Link className="iconbtn" to="/admin/alerts" aria-label={`${urgent} alerts`}><Icon name="bell" />{urgent > 0 && <span style={{ position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 8, background: 'var(--crit)' }} />}</Link>
               <div className="row" style={{ gap: 9 }}><span className="avatar">{initials(user.name)}</span><div className="small" style={{ lineHeight: 1.2 }}><b>{user.name}</b><div className="tiny dim">{user.role}</div></div></div>
