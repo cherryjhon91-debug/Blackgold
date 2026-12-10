@@ -449,6 +449,21 @@ app.put('/api/customers/:id', staff('customers.edit'), h((req) => {
   update('customers', req.params.id, body);
   if (docs) saveKyc(req.params.id, { docs });
 }));
+// Remove one KYC photo of a customer (licence front/back, Aadhaar front/back, customer photo). The picture itself is
+// erased from the server too, with its small copies, since it is a personal document.
+app.delete('/api/customers/:id/docs/:kind', staff('customers.edit'), h((req) => {
+  const d = get('SELECT * FROM customer_docs WHERE customer_id=? AND kind=?', req.params.id, req.params.kind);
+  if (!d) bad('This photo is not there any more', 404);
+  run('DELETE FROM customer_docs WHERE id=?', d.id);
+  if (!get('SELECT 1 FROM customer_docs WHERE file_id=?', d.file_id)) {
+    const f = get('SELECT * FROM files WHERE id=?', d.file_id);
+    if (f) {
+      run('DELETE FROM files WHERE id=?', f.id);
+      try { fs.unlinkSync(path.join(UPLOADS, f.path)); } catch { /* already gone */ }
+      for (const w of THUMB_W) { try { fs.unlinkSync(path.join(THUMBS, `${f.id}-${w}.webp`)); } catch { /* none made */ } }
+    }
+  }
+}));
 app.post('/api/customers/:id/kyc', staff('customers.edit'), h((req) => {
   const { status, note } = req.body;
   if (!['verified', 'rejected', 'pending'].includes(status)) bad('Invalid status');

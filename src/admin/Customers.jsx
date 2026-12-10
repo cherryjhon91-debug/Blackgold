@@ -4,7 +4,7 @@ import DateFinder from './DateFinder.jsx';
 import { useAdmin, PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
 import { Badge, Empty, FormModal, KV, Loading, PhotoInput, Search, Stat, Table, Tabs, act, confirmBox, toast, ExportButton } from '../components/ui.jsx';
-import { post, put, fileUrl, useData } from '../lib/api.js';
+import { post, put, del, fileUrl, useData } from '../lib/api.js';
 import { inr, inrShort, fmtDate, fmtDateTime, daysUntil, initials, waLink } from '../lib/format.js';
 
 const KYC_DOCS = [['dl_front', 'Licence — front'], ['dl_back', 'Licence — back'], ['aadhaar_front', 'Aadhaar — front'], ['aadhaar_back', 'Aadhaar — back'], ['selfie', 'Customer photo']];
@@ -56,6 +56,7 @@ export function CustomerDetail() {
   const edit = can('customers.edit');
   const docs = Object.fromEntries(c.docs.map((d) => [d.kind, d.file_id]));
   const setKyc = (status, note) => act(async () => { await post(`/customers/${id}/kyc`, { status, note }); setModal(null); reload(); reloadAlerts(); }, status === 'verified' ? 'KYC verified' : 'KYC updated');
+  const removeDoc = async (kind, label) => { if (!(await confirmBox(`Delete the photo "${label}"? It is erased for good and cannot be brought back.`, { danger: true, yes: 'Delete photo' }))) return; act(async () => { await del(`/customers/${id}/docs/${kind}`); reload(); }, 'Photo deleted'); };
   const setDoc = (kind, fileId) => act(async () => { await put(`/customers/${id}`, { docs: { [kind]: fileId } }); reload(); }, 'Document saved');
   const block = async () => {
     if (!c.blacklisted && !(await confirmBox(`Block ${c.name}? They will not be able to make new bookings.`, { danger: true, yes: 'Block customer' }))) return;
@@ -88,7 +89,7 @@ export function CustomerDetail() {
           </div>
           <KV items={[['Driving licence', c.dl_number], ['Licence valid till', c.dl_expiry ? <span className={dlDays < 30 ? 'warn' : ''}>{fmtDate(c.dl_expiry)}{dlDays < 0 ? ' (expired)' : ''}</span> : null], ['Aadhaar', c.aadhaar_number], ['Date of birth', fmtDate(c.dob)], ['Address', c.address], ['Emergency contact', c.emergency_name ? `${c.emergency_name} · ${c.emergency_phone || ''}` : null]]} />
           <div className="photo-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))' }}>
-            {KYC_DOCS.map(([k, l]) => (edit ? <div key={k} className="stack tight"><PhotoInput label={l} value={docs[k]} onChange={(fid) => setDoc(k, fid)} />{docs[k] && <a className="tiny gold center" href={fileUrl(docs[k])} target="_blank" rel="noreferrer">Open full size</a>}</div>
+            {KYC_DOCS.map(([k, l]) => (edit ? <div key={k} className="stack tight"><div style={{ position: 'relative' }}><PhotoInput label={l} value={docs[k]} onChange={(fid) => setDoc(k, fid)} />{docs[k] && <button type="button" className="photo-del" onClick={() => removeDoc(k, l)} aria-label={`Delete photo: ${l}`} title="Delete photo"><Icon name="trash" size={14} /></button>}</div>{docs[k] && <div className="row between tiny"><a className="gold" href={fileUrl(docs[k])} target="_blank" rel="noreferrer">Open full size</a><button type="button" className="linkbtn crit" onClick={() => removeDoc(k, l)}>Delete</button></div>}</div>
               : docs[k] ? <a key={k} className="photo has" href={fileUrl(docs[k])} target="_blank" rel="noreferrer"><img src={fileUrl(docs[k])} alt={l} /><span className="cap">{l}</span></a> : <div key={k} className="photo">{l}<br />not uploaded</div>))}
           </div>
           {c.notes && <p className="muted small">Notes: {c.notes}</p>}
