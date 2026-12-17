@@ -21,3 +21,6 @@ uploads
 *.key
 *.key.pub
 *.pem
+
+# the Android apps to install (kept in the repository on purpose)
+!apps/*.apk
