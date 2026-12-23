@@ -7,12 +7,14 @@ const APPS = [
 ];
 
 // The Android apps to download. Inside the phone app the link opens in the phone's browser, which does the download.
-export default function AppDownloads() {
+// The customer app is hidden from the website for now: only the admin panel (all) lists it. To show it again, pass "all" on the home page too.
+export default function AppDownloads({ all = false }) {
+  const apps = all ? APPS : APPS.filter(([, , file]) => file !== 'BlackGold-Customer');
   return (
     <div className="card pad stack">
-      <div><h3>Android apps</h3><div className="small muted">Download on an Android phone, or scan the code with the phone's camera. After downloading, open the file and allow "Install from this source" if the phone asks.</div></div>
+      <div><h3>{apps.length > 1 ? 'Android apps' : apps[0][0]}</h3><div className="small muted">Download on an Android phone, or scan the code with the phone's camera. After downloading, open the file and allow "Install from this source" if the phone asks.</div></div>
       <div className="grid g2">
-        {APPS.map(([name, text, file]) => (
+        {apps.map(([name, text, file]) => (
           <div key={file} className="app-get">
             <img src={`${BASE}/apps/${file}-QR.png`} alt={`QR code to download the ${name}`} width="96" height="96" loading="lazy" />
             <div className="stack tight grow"><b>{name}</b><span className="small muted">{text}</span>

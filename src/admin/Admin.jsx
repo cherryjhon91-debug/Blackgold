@@ -247,7 +247,7 @@ function Dashboard() {
             )}
           </div>
         </div>
-        <AppDownloads />
+        <AppDownloads all />
       </div>
     </>
   );
