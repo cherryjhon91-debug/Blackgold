@@ -44,8 +44,8 @@ if (!setting('gps_token')) setSetting('gps_token', crypto.randomBytes(12).toStri
 
 export const INTEGRATION_KEYS = ['msg91_auth_key', 'msg91_template_id', 'razorpay_key_id', 'razorpay_key_secret', 'razorpay_webhook_secret', 'gps_token', 'gps_speed_limit', 'alert_whatsapp_to', 'agreement_terms'];
 export const TEST_OTP = '123456';
-const otpLive = () => !!(setting('msg91_auth_key') && setting('msg91_template_id'));
-const payMode = () => (!setting('razorpay_key_id') || !setting('razorpay_key_secret') ? 'demo' : setting('razorpay_key_id').startsWith('rzp_live') ? 'live' : 'test');
+export const otpLive = () => !!(setting('msg91_auth_key') && setting('msg91_template_id'));
+export const payMode = () => (!setting('razorpay_key_id') || !setting('razorpay_key_secret') ? 'demo' : setting('razorpay_key_id').startsWith('rzp_live') ? 'live' : 'test');
 const int = (v) => Math.round(Number(v) || 0);
 const h = (fn) => async (req, res, next) => { try { const r = await fn(req, res); if (!res.headersSent) res.json(r ?? { ok: true }); } catch (e) { next(e); } };
 
@@ -75,7 +75,7 @@ export function makeBackup() {
   for (const f of old) fs.rmSync(path.join(BACKUPS, f), { force: true });
   return file;
 }
-const lastBackup = () => { try { return fs.readdirSync(BACKUPS).filter((f) => f.endsWith('.db')).sort().pop() || null; } catch { return null; } };
+export const lastBackup = () => { try { return fs.readdirSync(BACKUPS).filter((f) => f.endsWith('.db')).sort().pop() || null; } catch { return null; } };
 
 /* ───────── Daily alert summary on WhatsApp ───────── */
 function alertDigest() {
@@ -251,6 +251,7 @@ export function mountIntegrations(app) {
     const secret = setting('razorpay_webhook_secret');
     const sig = crypto.createHmac('sha256', secret || 'unset').update(req.rawBody || '').digest('hex');
     if (!secret || sig !== req.headers['x-razorpay-signature']) return res.sendStatus(401);
+    setSetting('razorpay_last_event', now());
     try {
       const p = req.body.payload?.payment?.entity;
       if (['payment.captured', 'order.paid'].includes(req.body.event) && p?.order_id) { const o = get('SELECT * FROM online_orders WHERE order_id=?', p.order_id); if (o) settleOrder(o, p.id); }
@@ -360,7 +361,7 @@ export function mountIntegrations(app) {
   app.delete('/api/model-photos/:id', staff('fleet.edit'), h((req) => { run('DELETE FROM model_photos WHERE id=?', req.params.id); }));
 
   app.get('/api/integrations/status', staff('settings.view'), h(() => ({
-    last_backup: lastBackup(), whatsapp: whatsappStatus().status,
+    last_backup: lastBackup(), digilocker: !!(setting('digilocker_client_id') && setting('digilocker_client_secret') && setting('site_url')), whatsapp: whatsappStatus().status,
     otp: otpLive() ? 'live' : 'test', test_otp: TEST_OTP, pay: payMode(), gps_token: setting('gps_token'), gps_demo: !!setting('gps_demo'),
     gps_reporting: get(`SELECT COUNT(*) n FROM vehicles WHERE gps_at>=?`, new Date(Date.now() - 3600000).toISOString()).n, gps_fitted: get(`SELECT COUNT(*) n FROM vehicles WHERE gps_id IS NOT NULL AND gps_id!=''`).n,
   })));

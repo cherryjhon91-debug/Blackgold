@@ -5,6 +5,7 @@ import DateFinder from './DateFinder.jsx';
 import Icon from '../components/icons.jsx';
 import CarArt from '../components/CarArt.jsx';
 import DamageMap from '../components/DamageMap.jsx';
+import VideoInput, { MAX_VIDEO_SECONDS } from '../components/VideoInput.jsx';
 import { Badge, Empty, FormModal, KV, Loading, Modal, PhotoInput, Search, Table, Tabs, act, confirmBox, toast, ExportButton } from '../components/ui.jsx';
 import { BookingStepper, Bill, PaymentList, InspectionView, InvoiceModal, ChargeList, CHARGE_LABEL } from '../components/BookingParts.jsx';
 import { AgreementModal, AgreementSign } from '../components/Agreement.jsx';
@@ -13,6 +14,7 @@ import { inr, num, fmtDateTime, fmtDate, toLocalInput, toISO, PAY_MODES, CATEGOR
 import { quote, rentalDays, tierRate, pickTier } from '../../shared/pricing.js';
 
 const ANGLES = ['Front', 'Rear', 'Left side', 'Right side', 'Front-left corner', 'Rear-right corner', 'Interior', 'Dashboard / odometer'];
+const VIDEOS = [1, 2, 3, 4, 5].map((i) => `Damage video ${i}`);
 const CHECKS = ['RC & insurance copy', 'Spare tyre', 'Jack & toolkit', 'Music system', 'Floor mats', 'AC working', 'Lights & indicators', 'Tyres OK'];
 const PRESETS = [['1d', 1], ['3d', 3], ['1w', 7], ['1m', 30], ['3m', 90], ['6m', 180], ['1y', 365]];
 const NumField = ({ label, value, onChange, hint, ...rest }) => (
@@ -330,7 +332,7 @@ function TagChallan({ ins, up, b, pickup }) {
           <NumField label={isReturn ? 'FASTag balance now (₹)' : 'FASTag balance at handover (₹)'} value={ins.fastag_balance} onChange={setBalance} hint={isReturn && before != null ? `Was ${inr(before)} at handover` : 'From the FASTag app or bank SMS'} />
           {isReturn && <NumField label="Tolls used by customer (₹)" value={ins.fastag_used} onChange={(v) => up({ fastag_used: v })} hint="Added to the final bill. Change it if the tag was recharged during the trip." />}
         </div>
-        <div style={{ maxWidth: 150 }}><PhotoInput label="Balance screenshot" value={ins.photos['FASTag balance']} onChange={(id) => up({ photos: { ...ins.photos, 'FASTag balance': id } })} /></div>
+        <div style={{ maxWidth: 150 }}><PhotoInput label="Balance screenshot" value={ins.photos['FASTag balance']} onChange={(id) => up((c) => ({ photos: { ...c.photos, 'FASTag balance': id } }))} /></div>
       </div>
       <div className="checkcard">
         <div className="row between wrap"><h4><Icon name="alert" size={16} style={{ color: 'var(--gold)' }} /> Traffic challans</h4><button type="button" className="btn sm" onClick={copy}>Copy {b.reg_no}</button></div>
@@ -345,7 +347,7 @@ function TagChallan({ ins, up, b, pickup }) {
         </div>
         {isReturn && pickup?.challan_count > 0 && <p className="tiny dim">At handover: {pickup.challan_count} pending, {inr(pickup.challan_amount)}. Do not count those again.</p>}
         <input className="input" value={ins.challan_note} onChange={(e) => up({ challan_note: e.target.value })} placeholder="Challan numbers / remarks (optional)" aria-label="Challan numbers or remarks" />
-        <div style={{ maxWidth: 150 }}><PhotoInput label="Challan page screenshot" value={ins.photos['Challan check']} onChange={(id) => up({ photos: { ...ins.photos, 'Challan check': id } })} /></div>
+        <div style={{ maxWidth: 150 }}><PhotoInput label="Challan page screenshot" value={ins.photos['Challan check']} onChange={(id) => up((c) => ({ photos: { ...c.photos, 'Challan check': id } }))} /></div>
         <label className="check small"><input type="checkbox" checked={!!ins.challan_checked} onChange={(e) => up({ challan_checked: e.target.checked })} />I checked the pending challans for {b.reg_no} just now</label>
       </div>
     </div>
@@ -354,11 +356,14 @@ function TagChallan({ ins, up, b, pickup }) {
 const tagChallanOk = (ins) => ins.challan_checked && ins.fastag_ok !== null;
 
 function InspectionFields({ ins, set, existing, minKm, b, pickup }) {
-  const up = (patch) => set({ ...ins, ...patch });
+  // Uploads finish later, so always change the newest form, not the one that was on screen when the upload began.
+  const up = (patch) => set((cur) => ({ ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) }));
   return (
     <div className="stack loose">
       <div className="stack tight"><h4>Photos <span className="dim" style={{ fontWeight: 400 }}>· walk around the car</span></h4>
-        <div className="photo-grid">{ANGLES.map((a) => <PhotoInput key={a} label={a} capture value={ins.photos[a]} onChange={(id) => up({ photos: { ...ins.photos, [a]: id } })} />)}</div></div>
+        <div className="photo-grid">{ANGLES.map((a) => <PhotoInput key={a} label={a} capture value={ins.photos[a]} onChange={(id) => up((c) => ({ photos: { ...c.photos, [a]: id } }))} />)}</div></div>
+      <div className="stack tight"><h4>Damage videos <span className="dim" style={{ fontWeight: 400 }}>· optional, up to {VIDEOS.length} videos of {MAX_VIDEO_SECONDS} seconds</span></h4>
+        <div className="photo-grid">{VIDEOS.map((l) => <VideoInput key={l} label={l} value={ins.videos[l]} onChange={(id) => up((c) => ({ videos: { ...c.videos, [l]: id } }))} />)}</div></div>
       <div className="form-grid">
         <NumField label="Odometer reading (km) *" value={ins.odometer} onChange={(v) => up({ odometer: v })} hint={minKm ? `Pickup reading was ${num(minKm)} km` : undefined} />
         <div className="field"><label>Fuel level: {ins.fuel_level}%</label><input type="range" min="0" max="100" step="5" value={ins.fuel_level} onChange={(e) => up({ fuel_level: Number(e.target.value) })} style={{ accentColor: 'var(--gold)', height: 44 }} /></div>
@@ -371,8 +376,10 @@ function InspectionFields({ ins, set, existing, minKm, b, pickup }) {
     </div>
   );
 }
-const blankInspection = (odometer = '') => ({ odometer, fuel_level: 75, checklist: Object.fromEntries(CHECKS.map((c) => [c, true])), notes: '', photos: {}, damages: [], fastag_ok: null, fastag_balance: '', fastag_used: '', challan_checked: false, challan_count: '', challan_amount: '', challan_note: '' });
-const inspectionBody = (ins) => ({ ...ins, photos: Object.entries(ins.photos).map(([angle, file_id]) => ({ angle, file_id })) });
+const blankInspection = (odometer = '') => ({ odometer, fuel_level: 75, checklist: Object.fromEntries(CHECKS.map((c) => [c, true])), notes: '', photos: {}, videos: {}, damages: [], fastag_ok: null, fastag_balance: '', fastag_used: '', challan_checked: false, challan_count: '', challan_amount: '', challan_note: '' });
+const inspectionBody = (ins) => ({ ...ins, photos: Object.entries(ins.photos).map(([angle, file_id]) => ({ angle, file_id })), videos: Object.entries(ins.videos).filter(([, id]) => id > 0).map(([label, file_id]) => ({ label, file_id })) });
+// The form cannot be finished while a video is still uploading or did not go through.
+const videoWait = (ins) => { const v = Object.values(ins.videos); return v.includes('busy') ? 'Video uploading, please wait' : v.includes('failed') ? 'A video did not upload: retry or remove it' : ''; };
 
 // Signing for a booking that was handed over without an agreement (or before this feature existed).
 function SignLater({ b, onClose, onDone }) {
@@ -398,7 +405,7 @@ function Handover({ b, onClose, onDone }) {
     setBusy(false);
   };
   return (
-    <Modal title={`Hand over ${b.brand} ${b.model} · ${b.reg_no}`} size="lg" onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button>{!tagChallanOk(ins) ? <span className="small warn">FASTag & challan check needed</span> : !ag.signature && <span className="small warn">Customer signature needed</span>}<button className="btn primary" disabled={busy || !ins.odometer || !ag.signature || !tagChallanOk(ins)} onClick={submit}><Icon name="key" size={16} />Complete handover</button></>}>
+    <Modal title={`Hand over ${b.brand} ${b.model} · ${b.reg_no}`} size="lg" onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button>{videoWait(ins) ? <span className="small warn">{videoWait(ins)}</span> : !tagChallanOk(ins) ? <span className="small warn">FASTag & challan check needed</span> : !ag.signature && <span className="small warn">Customer signature needed</span>}<button className="btn primary" disabled={busy || !ins.odometer || !ag.signature || !tagChallanOk(ins) || !!videoWait(ins)} onClick={submit}><Icon name="key" size={16} />Complete handover</button></>}>
       <div className="stack loose">
         <div className={b.customer.kyc_status === 'verified' ? 'note' : 'error'}>{b.customer.kyc_status === 'verified' ? <>KYC verified for <b>{b.customer.name}</b> · DL {b.customer.dl_number || '—'}. Check the original licence before giving the keys.</> : <>KYC is not verified for {b.customer.name}. <Link to={`/admin/customers/${b.customer_id}`} className="gold">Verify it first</Link>.</>}</div>
         <InspectionFields ins={ins} set={setIns} existing={b.open_damages} b={b} />
@@ -447,7 +454,7 @@ function Return({ b, onClose, onDone }) {
   const B = (k, label, extra) => <NumField label={label} value={bill[k]} onChange={(v) => setBill({ ...bill, [k]: v })} {...extra} />;
   return (
     <Modal title={`Return ${b.brand} ${b.model} · ${b.reg_no}`} size="lg" onClose={onClose}
-      footer={step === 1 ? <><button className="btn ghost" onClick={onClose}>Cancel</button>{!tagChallanOk(ins) && <span className="small warn">FASTag & challan check needed</span>}<button className="btn primary" disabled={!ins.odometer || !tagChallanOk(ins)} onClick={toBill}>Next: final bill <Icon name="arrow" size={16} /></button></>
+      footer={step === 1 ? <><button className="btn ghost" onClick={onClose}>Cancel</button>{videoWait(ins) ? <span className="small warn">{videoWait(ins)}</span> : !tagChallanOk(ins) && <span className="small warn">FASTag & challan check needed</span>}<button className="btn primary" disabled={!ins.odometer || !tagChallanOk(ins) || !!videoWait(ins)} onClick={toBill}>Next: final bill <Icon name="arrow" size={16} /></button></>
         : <><button className="btn ghost" onClick={() => setStep(1)}><Icon name="chevL" size={16} />Back to inspection</button><button className="btn primary" disabled={busy} onClick={submit}><Icon name="check" size={16} />Close booking</button></>}>
       <div className="stepper" style={{ marginBottom: 20 }}><div className={'st ' + (step > 1 ? 'done' : 'now')}><div className="bar" /><span>1 · Inspect the car</span></div><div className={'st ' + (step === 2 ? 'now' : '')}><div className="bar" /><span>2 · Final bill & settlement</span></div></div>
       {step === 1 ? <InspectionFields ins={ins} set={setIns} existing={b.open_damages} minKm={b.start_km} b={b} pickup={pickupIns || {}} /> : (

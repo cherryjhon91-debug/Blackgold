@@ -17,7 +17,10 @@ import { Payments, Expenses, Loans } from './Money.jsx';
 import { Maintenance, Documents, Tasks } from './Ops.jsx';
 import { Marketing, Analytics } from './Growth.jsx';
 import { Team, Pricing, Settings } from './Setup.jsx';
+import ApiDashboard from './ApiDashboard.jsx';
 import { WhatsAppInbox, Tracking } from './Live.jsx';
+import Hr, { EmployeeDetail } from './Hr.jsx';
+import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
 
 const AdminCtx = createContext(null);
 export const useAdmin = () => useContext(AdminCtx);
@@ -28,7 +31,8 @@ const NAV = [
   ['Fleet', [['fleet', 'Vehicles', 'car', 'fleet'], ['locations', 'Locations', 'pin', 'fleet'], ['tracking', 'Live tracking', 'pin', 'fleet'], ['maintenance', 'Maintenance', 'wrench', 'maintenance'], ['documents', 'Documents', 'file', 'documents']]],
   ['Money', [['payments', 'Payments', 'wallet', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans']]],
   ['Growth', [['marketing', 'Marketing', 'megaphone', 'marketing'], ['analytics', 'Analytics', 'chart', 'analytics']]],
-  ['Workspace', [['tasks', 'Tasks', 'tasks', null], ['team', 'Team & Roles', 'shield', 'team'], ['pricing', 'Pricing', 'tag', 'pricing'], ['settings', 'Admin Settings', 'settings', 'settings']]],
+  ['People', [['me', 'My attendance', 'clock', null], ['hr', 'HR & Payroll', 'id', 'hr']]],
+  ['Workspace', [['tasks', 'Tasks', 'tasks', null], ['team', 'Team & Roles', 'shield', 'team'], ['pricing', 'Pricing', 'tag', 'pricing'], ['api', 'API Dashboard', 'plug', 'settings'], ['settings', 'Admin Settings', 'settings', 'settings']]],
 ];
 
 export default function Admin() {
@@ -103,10 +107,11 @@ function Shell({ user, onSignOut }) {
             <div className="row">
               <Link className="iconbtn" to="/admin/alerts" aria-label={`${urgent} alerts`}><Icon name="bell" />{urgent > 0 && <span style={{ position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 8, background: 'var(--crit)' }} />}</Link>
               <div className="row" style={{ gap: 9 }}><span className="avatar">{initials(user.name)}</span><div className="small" style={{ lineHeight: 1.2 }}><b>{user.name}</b><div className="tiny dim">{user.role}</div></div></div>
-              <button className="iconbtn" onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="logout" /></button>
+              <SignOutButton onSignOut={onSignOut} />
             </div>
           </header>
           <div className="page">
+            <PunchBar pathname={pathname} />
             <Routes>
               <Route path="" element={STAFF_APP && can('bookings.view') ? <Navigate to="/admin/desk" replace /> : <Dashboard />} />
               <Route path="desk" element={guard('bookings', <Desk />)} />
@@ -129,8 +134,12 @@ function Shell({ user, onSignOut }) {
               <Route path="marketing" element={guard('marketing', <Marketing />)} />
               <Route path="analytics" element={guard('analytics', <Analytics />)} />
               <Route path="tasks" element={<Tasks />} />
+              <Route path="me" element={<MyAttendance company={meta?.company || {}} />} />
+              <Route path="hr" element={guard('hr', <Hr />)} />
+              <Route path="hr/:id" element={guard('hr', <EmployeeDetail />)} />
               <Route path="team" element={guard('team', <Team />)} />
               <Route path="pricing" element={guard('pricing', <Pricing />)} />
+              <Route path="api" element={guard('settings', <ApiDashboard />)} />
               <Route path="settings" element={guard('settings', <Settings />)} />
               <Route path="login" element={<Navigate to="/admin" replace />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
@@ -146,7 +155,7 @@ export const PageHead = ({ title, sub, children }) => (
   <div className="page-head"><div><h1 style={{ fontSize: 28 }}>{title}</h1>{sub && <p>{sub}</p>}</div><div className="row wrap">{children}</div></div>
 );
 
-const ALERT_ICON = { document: 'file', emi: 'bank', service: 'wrench', maintenance: 'wrench', request: 'calendar', pickup: 'key', return: 'car', overdue: 'alert', due: 'wallet', kyc: 'id', lead: 'inbox' };
+const ALERT_ICON = { document: 'file', emi: 'bank', service: 'wrench', maintenance: 'wrench', request: 'calendar', pickup: 'key', return: 'car', overdue: 'alert', due: 'wallet', kyc: 'id', lead: 'inbox', leave: 'calendar', happy: 'gift', connection: 'plug' };
 export const AlertRow = ({ a }) => (
   <Link to={a.link} className={'alert-row ' + a.severity}>
     <span className="dot"><Icon name={ALERT_ICON[a.type] || 'bell'} size={16} /></span>

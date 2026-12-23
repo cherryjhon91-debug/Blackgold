@@ -57,6 +57,16 @@ export async function uploadFile(file, visibility = 'private') {
   return data.id;
 }
 
+// Damage videos (staff only). XMLHttpRequest because fetch cannot report how much has been sent.
+export const uploadVideo = (file, onProgress) => new Promise((resolve, reject) => {
+  const fd = new FormData(); fd.append('file', file);
+  const x = new XMLHttpRequest(); x.open('POST', BASE + '/api/upload-video'); x.setRequestHeader('Authorization', 'Bearer ' + token.get());
+  x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+  x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch { /* not JSON */ } if (x.status === 200 && d.id) resolve(d.id); else reject(new Error(d.error || 'The video could not be uploaded')); };
+  x.onerror = () => reject(new Error('No connection. The video was not uploaded.'));
+  x.send(fd);
+});
+
 // Loads a URL and gives back { data, loading, error, reload }.
 export function useData(url, deps = []) {
   const [state, setState] = useState({ data: null, loading: true, error: null });

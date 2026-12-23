@@ -3,15 +3,19 @@ import multer from 'multer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, UPLOADS, all, get, run, insert, update, tx, now, localDate, setting, setSetting, phone10, MODULES } from './db.js';
+import { ROOT, UPLOADS, forgetCols, all, get, run, insert, update, tx, now, localDate, setting, setSetting, phone10, MODULES } from './db.js';
 import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit } from './auth.js';
+import { mountHr, workDetails } from './hr.js';
 import { mountAds, ADS_KEYS, ADS_SECRETS, ADS_SHAPE } from './ads.js';
 import { bookingRows, bookingRow, busyVehicleIds, alerts, dashboard, analytics, campaignStats } from './logic.js';
 import { rentalDays, quote, pickTier, tierRate } from '../shared/pricing.js';
 import { ensureBase } from './seed.js';
-import { mountIntegrations, storeWhatsAppMessage, modelPhotos, COVER_SQL, INTEGRATION_KEYS, bookingCharges, bookingAgreement, saveAgreement } from './integrations.js';
+import { mountIntegrations, otpLive, payMode, lastBackup, storeWhatsAppMessage, modelPhotos, COVER_SQL, INTEGRATION_KEYS, bookingCharges, bookingAgreement, saveAgreement } from './integrations.js';
+import { mountConnections } from './connections.js';
 import { initWhatsApp, whatsappStatus, connectWhatsApp, logoutWhatsApp, sendWhatsApp } from './whatsapp.js';
 import { makeBot, pauseBot } from './bot.js';
+import { mountHappyDays, happyDays, happyByCustomer } from './happy.js';
+import { mountDigilocker, digilockerLink, digilockerReady, maskedAadhaar, DL_KEYS } from './digilocker.js';
 // Photo resizing (optional: without it the original photo is sent)
 const sharp = await import('sharp').then((m) => m.default).catch(() => null);
 const THUMBS = path.join(UPLOADS, '.thumbs'); const THUMB_W = [320, 480, 640, 800, 960, 1280];
@@ -89,24 +93,35 @@ const upload = multer({
 });
 app.post('/api/upload', (req, _res, next) => (req.staff || req.customer ? next() : next(new HttpError(401, 'Please sign in'))), upload.single('file'), h((req) => {
   if (!req.file) bad('Only images and PDF files up to 10 MB are accepted');
-  const visibility = req.staff && req.query.visibility === 'public' ? 'public' : 'private';
+  const visibility = req.staff && ['public', 'hr'].includes(req.query.visibility) ? req.query.visibility : 'private';
   const id = insert('files', { path: req.file.filename, mime: req.file.mimetype, name: req.file.originalname, size: req.file.size, visibility,
     owner_kind: req.staff ? 'staff' : 'customer', owner_id: (req.staff || req.customer).id });
   return { id };
 }));
+// Damage videos at handover and return. Clips recorded in the app are about 10 MB; ones from the phone's own camera are larger.
+const uploadVideo = multer({
+  storage: upload.storage, limits: { fileSize: 150 * 1024 * 1024 },
+  fileFilter: (_r, f, cb) => cb(null, /^video\/(mp4|webm|quicktime|3gpp2?|x-m4v|x-matroska)$/.test(f.mimetype)),
+});
+app.post('/api/upload-video', staff('bookings.edit'), uploadVideo.single('file'), h((req) => {
+  if (!req.file) bad('Only video files up to 150 MB are accepted');
+  return { id: insert('files', { path: req.file.filename, mime: req.file.mimetype, name: req.file.originalname, size: req.file.size, visibility: 'private', owner_kind: 'staff', owner_id: req.staff.id }) };
+}));
 app.get('/api/files/:id', h(async (req, res) => {
   const f = get('SELECT * FROM files WHERE id=?', req.params.id);
   if (!f) bad('Not found', 404);
+  // Attendance photos and HR papers: only the employee and people with HR access.
+  if (f.visibility === 'hr' && !(req.staff && (hasPerm(req.staff, 'hr.view') || (f.owner_kind === 'staff' && f.owner_id === req.staff.id)))) bad('Not allowed', 403);
   if (f.visibility !== 'public' && !req.staff) {
     const c = req.customer;
-    // A customer may see their own uploads and the inspection photos of their own bookings.
+    // A customer may see their own uploads and the inspection photos and videos of their own bookings.
     const ok = c && ((f.owner_kind === 'customer' && f.owner_id === c.id) || get(
-      `SELECT 1 FROM bookings b WHERE b.customer_id=? AND (b.id IN(SELECT i.booking_id FROM inspections i JOIN inspection_photos p ON p.inspection_id=i.id WHERE p.file_id=?) OR b.id IN(SELECT booking_id FROM damages WHERE file_id=?))`, c.id, f.id, f.id));
+      `SELECT 1 FROM bookings b WHERE b.customer_id=? AND (b.id IN(SELECT i.booking_id FROM inspections i JOIN inspection_photos p ON p.inspection_id=i.id WHERE p.file_id=?) OR b.id IN(SELECT i.booking_id FROM inspections i JOIN inspection_videos p ON p.inspection_id=i.id WHERE p.file_id=?) OR b.id IN(SELECT booking_id FROM damages WHERE file_id=?))`, c.id, f.id, f.id, f.id));
     if (!ok) bad('Not allowed', 403);
   }
   // A photo never changes once uploaded (a new upload gets a new number), so browsers may keep public ones for a month.
   res.setHeader('Cache-Control', f.visibility === 'public' ? 'public, max-age=2592000, immutable' : 'private, max-age=3600');
-  const send = (file, mime) => new Promise((resolve, reject) => res.type(mime || 'application/octet-stream').sendFile(file, (err) => (err ? reject(err) : resolve())));
+  const send = (file, mime) => new Promise((resolve, reject) => res.type(mime || 'application/octet-stream').sendFile(file, (err) => (err && !res.headersSent ? reject(err) : resolve()))); // video players often stop a download halfway: not an error
   // ?w=640 asks for a smaller copy: made once, kept in uploads/.thumbs, and sent as WebP. Phones then load a few KB instead of the full photo.
   const w = THUMB_W.find((x) => x >= Number(req.query.w));
   if (w && sharp && /^image\/(jpe?g|png|webp)$/.test(f.mime || '')) {
@@ -272,26 +287,34 @@ app.post('/api/whatsapp/logout', staff('settings.edit'), h(async () => { await l
 
 /* ───────── Customer app ───────── */
 const myDocs = (id) => all('SELECT d.id, d.kind, d.file_id FROM customer_docs d WHERE d.customer_id=? ORDER BY d.id', id);
-app.get('/api/me', customer, h((req) => ({ ...req.customer, docs: myDocs(req.customer.id) })));
+app.get('/api/me', customer, h((req) => ({ ...req.customer, docs: myDocs(req.customer.id), happy_days: happyDays(req.customer.id), digilocker: { enabled: digilockerReady(), link: digilockerLink(req.customer.id) } })));
 app.put('/api/me', customer, h((req) => {
   const { name, email, address, city, dob, emergency_name, emergency_phone } = req.body;
   update('customers', req.customer.id, { name: name || req.customer.name, email, address, city, dob, emergency_name, emergency_phone });
 }));
+const KYC_KINDS = ['dl_front', 'dl_back', 'aadhaar_front', 'aadhaar_back', 'selfie'];
 function saveKyc(customerId, body) {
   const { dl_number, dl_expiry, aadhaar_number, docs } = body;
   update('customers', customerId, { dl_number, dl_expiry, aadhaar_number: aadhaar_number ? String(aadhaar_number).replace(/\D/g, '') : undefined });
   for (const [kind, fileId] of Object.entries(docs || {})) {
-    if (!fileId) continue;
+    if (!fileId || !KYC_KINDS.includes(kind)) continue; // DigiLocker documents are only ever written by the DigiLocker step itself
     run('DELETE FROM customer_docs WHERE customer_id=? AND kind=?', customerId, kind);
     insert('customer_docs', { customer_id: customerId, kind, file_id: fileId });
   }
 }
+// Is there enough to check? Each document counts as a photo, or as the record that came straight from DigiLocker.
+function kycMissing(customerId) {
+  const kinds = myDocs(customerId).map((d) => d.kind); const link = digilockerLink(customerId); const c = get('SELECT dl_number, aadhaar_number FROM customers WHERE id=?', customerId);
+  return [!(kinds.includes('dl_front') || (link?.dl_number && link.dl_number === c.dl_number)) && 'driving licence', !(kinds.includes('aadhaar_front') || (link?.aadhaar_last4 && String(c.aadhaar_number).endsWith(link.aadhaar_last4))) && 'Aadhaar'].filter(Boolean);
+}
 app.post('/api/me/kyc', customer, h((req) => {
   need(req.body, 'dl_number', 'aadhaar_number');
-  if (String(req.body.aadhaar_number).replace(/\D/g, '').length !== 12) bad('Aadhaar number must be 12 digits');
+  const masked = maskedAadhaar(digilockerLink(req.customer.id)); // DigiLocker gives only the last 4 digits: keep that as it is
+  if (masked && req.body.aadhaar_number === masked) delete req.body.aadhaar_number;
+  else if (String(req.body.aadhaar_number).replace(/\D/g, '').length !== 12) bad('Aadhaar number must be 12 digits');
   saveKyc(req.customer.id, req.body);
-  const kinds = myDocs(req.customer.id).map((d) => d.kind);
-  for (const k of ['dl_front', 'aadhaar_front']) if (!kinds.includes(k)) bad('Upload your driving licence and Aadhaar photos');
+  const missing = kycMissing(req.customer.id);
+  if (missing.length) bad(`Upload a photo of your ${missing.join(' and ')} (front side)`);
   if (req.customer.kyc_status !== 'verified') update('customers', req.customer.id, { kyc_status: 'submitted', kyc_note: null });
 }));
 const bookingDetail = (id) => {
@@ -299,7 +322,7 @@ const bookingDetail = (id) => {
   if (!b) bad('Booking not found', 404);
   b.payments = all('SELECT p.*, u.name user_name FROM payments p LEFT JOIN users u ON u.id=p.user_id WHERE booking_id=? ORDER BY paid_at', id);
   b.inspections = all('SELECT i.*, u.name user_name FROM inspections i LEFT JOIN users u ON u.id=i.user_id WHERE booking_id=? ORDER BY i.id', id).map((i) => ({
-    ...i, checklist: JSON.parse(i.checklist || '{}'), photos: all('SELECT angle, file_id FROM inspection_photos WHERE inspection_id=?', i.id), damages: all('SELECT * FROM damages WHERE inspection_id=?', i.id) }));
+    ...i, checklist: JSON.parse(i.checklist || '{}'), photos: all('SELECT angle, file_id FROM inspection_photos WHERE inspection_id=?', i.id), videos: all('SELECT label, file_id FROM inspection_videos WHERE inspection_id=? ORDER BY id', i.id), damages: all('SELECT * FROM damages WHERE inspection_id=?', i.id) }));
   b.charges = bookingCharges(id);
   b.agreement = bookingAgreement(id);
   return b;
@@ -426,15 +449,16 @@ app.get('/api/customers', staff('customers.view'), h((req) => {
   const range = period(req.query.from, req.query.to); if (range) { w.push(`EXISTS(SELECT 1 FROM bookings b WHERE b.customer_id=c.id AND b.status!='cancelled' AND ${IN_PERIOD})`); p.push(...range); }
   if (kyc) { w.push('c.kyc_status=?'); p.push(kyc); }
   if (q) { w.push('(c.name LIKE ? OR c.phone LIKE ? OR c.dl_number LIKE ?)'); p.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+  const happy = happyByCustomer();
   return all(`SELECT c.id,c.name,c.phone,c.email,c.city,c.kyc_status,c.blacklisted,c.created_at,
     (SELECT COUNT(*) FROM bookings b WHERE b.customer_id=c.id AND b.status!='cancelled') bookings,
     (SELECT MAX(COALESCE(b.actual_start_at,b.start_at)) FROM bookings b WHERE b.customer_id=c.id AND b.status!='cancelled') last_booking_at,
     (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.customer_id=c.id AND p.type='rental') spent
-    FROM customers c WHERE ${w.join(' AND ')} ORDER BY c.id DESC LIMIT 800`, ...p);
+    FROM customers c WHERE ${w.join(' AND ')} ORDER BY c.id DESC LIMIT 800`, ...p).map((c) => ({ ...c, happy: happy.get(c.id) || null }));
 }));
 app.get('/api/customers/:id', staff('customers.view'), h((req) => {
   const c = get('SELECT * FROM customers WHERE id=?', req.params.id); if (!c) bad('Customer not found', 404);
-  return { ...maskAadhaar(customerView(c), req.staff), has_login: !!c.password_hash, docs: myDocs(c.id), bookings: bookingRows('WHERE b.customer_id=? ORDER BY b.id DESC', c.id) };
+  return { ...maskAadhaar(customerView(c), req.staff), has_login: !!c.password_hash, docs: myDocs(c.id), happy_days: happyDays(c.id), digilocker: digilockerLink(c.id), bookings: bookingRows('WHERE b.customer_id=? ORDER BY b.id DESC', c.id) };
 }));
 app.post('/api/customers', staff('customers.edit'), h((req) => {
   need(req.body, 'name', 'phone'); const phone = phone10(req.body.phone);
@@ -451,9 +475,9 @@ app.put('/api/customers/:id', staff('customers.edit'), h((req) => {
 }));
 // Remove one KYC photo of a customer (licence front/back, Aadhaar front/back, customer photo). The picture itself is
 // erased from the server too, with its small copies, since it is a personal document.
-app.delete('/api/customers/:id/docs/:kind', staff('customers.edit'), h((req) => {
-  const d = get('SELECT * FROM customer_docs WHERE customer_id=? AND kind=?', req.params.id, req.params.kind);
-  if (!d) bad('This photo is not there any more', 404);
+function eraseDoc(customerId, kind) {
+  const d = get('SELECT * FROM customer_docs WHERE customer_id=? AND kind=?', customerId, kind);
+  if (!d) return false;
   run('DELETE FROM customer_docs WHERE id=?', d.id);
   if (!get('SELECT 1 FROM customer_docs WHERE file_id=?', d.file_id)) {
     const f = get('SELECT * FROM files WHERE id=?', d.file_id);
@@ -463,7 +487,9 @@ app.delete('/api/customers/:id/docs/:kind', staff('customers.edit'), h((req) => 
       for (const w of THUMB_W) { try { fs.unlinkSync(path.join(THUMBS, `${f.id}-${w}.webp`)); } catch { /* none made */ } }
     }
   }
-}));
+  return true;
+}
+app.delete('/api/customers/:id/docs/:kind', staff('customers.edit'), h((req) => { if (!eraseDoc(req.params.id, req.params.kind)) bad('This photo is not there any more', 404); }));
 app.post('/api/customers/:id/kyc', staff('customers.edit'), h((req) => {
   const { status, note } = req.body;
   if (!['verified', 'rejected', 'pending'].includes(status)) bad('Invalid status');
@@ -695,15 +721,20 @@ app.post('/api/bookings/:id/restore', staff('bookings.edit'), h((req) => {
 { const have = all('PRAGMA table_info(inspections)').map((c) => c.name);
   for (const [c, t] of [['fastag_ok', 'INTEGER'], ['fastag_balance', 'INTEGER'], ['fastag_used', 'INTEGER'], ['challan_checked', 'INTEGER'], ['challan_count', 'INTEGER'], ['challan_amount', 'INTEGER'], ['challan_note', 'TEXT']]) if (!have.includes(c)) run(`ALTER TABLE inspections ADD COLUMN ${c} ${t}`);
   const uhave = all('PRAGMA table_info(users)').map((c) => c.name);
-  for (const [c, t] of [['id_type', 'TEXT'], ['id_number', 'TEXT'], ['id_front_file_id', 'INTEGER'], ['id_back_file_id', 'INTEGER'], ['photo_file_id', 'INTEGER'], ['address', 'TEXT'], ['joined_on', 'TEXT'], ['emergency_phone', 'TEXT']]) if (!uhave.includes(c)) run(`ALTER TABLE users ADD COLUMN ${c} ${t}`); }
+  for (const [c, t] of [['id_type', 'TEXT'], ['id_number', 'TEXT'], ['id_front_file_id', 'INTEGER'], ['id_back_file_id', 'INTEGER'], ['photo_file_id', 'INTEGER'], ['address', 'TEXT'], ['joined_on', 'TEXT'], ['emergency_phone', 'TEXT']]) if (!uhave.includes(c)) run(`ALTER TABLE users ADD COLUMN ${c} ${t}`);
+  forgetCols('inspections'); forgetCols('users'); }
 const blankNum = (v) => (v === '' || v === undefined || v === null ? null : int(v));
 function saveInspection(b, type, body, staffId) {
   if (!body.challan_checked) bad('Check the pending challans for this vehicle and tick the box before you continue.');
   if (body.fastag_ok === undefined || body.fastag_ok === null || body.fastag_ok === '') bad('Mark whether the FASTag is on the windscreen and working.');
+  const videos = (Array.isArray(body.videos) ? body.videos : []).filter((v) => v?.file_id);
+  if (videos.length > 5) bad('Add up to 5 damage videos');
+  for (const v of videos) if (!get(`SELECT 1 FROM files WHERE id=? AND mime LIKE 'video/%'`, v.file_id)) bad('A damage video was not uploaded. Remove it and record it again.');
   const id = insert('inspections', { booking_id: b.id, vehicle_id: b.vehicle_id, type, odometer: int(body.odometer), fuel_level: int(body.fuel_level), checklist: body.checklist || {}, notes: body.notes, user_id: staffId,
     fastag_ok: body.fastag_ok ? 1 : 0, fastag_balance: blankNum(body.fastag_balance), fastag_used: type === 'return' ? blankNum(body.fastag_used) : null,
     challan_checked: 1, challan_count: int(body.challan_count), challan_amount: int(body.challan_amount), challan_note: body.challan_note });
   for (const p of body.photos || []) if (p.file_id) insert('inspection_photos', { inspection_id: id, angle: p.angle, file_id: p.file_id });
+  for (const v of videos) insert('inspection_videos', { inspection_id: id, label: v.label, file_id: v.file_id });
   for (const d of body.damages || []) insert('damages', { vehicle_id: b.vehicle_id, booking_id: b.id, inspection_id: id, x: d.x, y: d.y, type: d.type, severity: d.severity, note: d.note, file_id: d.file_id, cost: int(d.cost) });
   return id;
 }
@@ -821,28 +852,33 @@ app.put('/api/tasks/:id', staff(), h((req) => {
 app.delete('/api/tasks/:id', staff('tasks.edit'), h((req) => { run('DELETE FROM tasks WHERE id=?', req.params.id); }));
 
 /* ───────── Team, roles, pricing, settings ───────── */
-app.get('/api/users', staff('team.view'), h(() => all('SELECT u.id,u.name,u.email,u.phone,u.role_id,u.active,u.created_at,u.id_type,u.id_number,u.id_front_file_id,u.id_back_file_id,u.photo_file_id,u.address,u.joined_on,u.emergency_phone, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id ORDER BY u.active DESC, u.name')));
+app.get('/api/users', staff('team.view'), h(() => all('SELECT u.id,u.name,u.email,u.phone,u.role_id,u.active,u.created_at,u.id_type,u.id_number,u.id_front_file_id,u.id_back_file_id,u.photo_file_id,u.address,u.joined_on,u.emergency_phone, hp.shift_start,hp.shift_end,hp.work_address,hp.work_site_id, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id LEFT JOIN hr_profiles hp ON hp.user_id=u.id ORDER BY u.active DESC, u.name')));
 app.post('/api/users', staff('team.edit'), h((req) => {
   need(req.body, 'name', 'email', 'password', 'role_id');
   if (String(req.body.password).length < 8) bad('Password must be at least 8 characters');
   if (get('SELECT 1 FROM users WHERE lower(email)=lower(?)', req.body.email)) bad('This email is already in use');
-  return { id: insert('users', { name: req.body.name, email: req.body.email.trim(), phone: req.body.phone, role_id: req.body.role_id, password_hash: hashPassword(req.body.password), ...staffProof(req.body) }) };
+  const saveWork = workDetails(req);
+  return tx(() => {
+    const id = insert('users', { name: req.body.name, email: req.body.email.trim(), phone: req.body.phone, role_id: req.body.role_id, password_hash: hashPassword(req.body.password), ...staffProof(req.body) });
+    saveWork(id); return { id };
+  });
 }));
 const staffProof = (v) => ({ id_type: v.id_type, id_number: v.id_number, id_front_file_id: v.id_front_file_id, id_back_file_id: v.id_back_file_id, photo_file_id: v.photo_file_id, address: v.address, joined_on: v.joined_on, emergency_phone: v.emergency_phone });
-const ownerRoleId = () => get(`SELECT id FROM roles WHERE permissions LIKE '%"*"%'`)?.id;
+const ownerRoleId = () => get(`SELECT id FROM roles WHERE name='Owner'`)?.id;
 app.put('/api/users/:id', staff('team.edit'), h((req) => {
   const { name, email, phone, role_id, active, password } = req.body; const id = Number(req.params.id);
   const u = get('SELECT * FROM users WHERE id=?', id); if (!u) bad('User not found', 404);
   const losingOwner = u.role_id === ownerRoleId() && ((role_id && Number(role_id) !== u.role_id) || active === 0 || active === false);
   if (losingOwner && get('SELECT COUNT(*) n FROM users WHERE role_id=? AND active=1', u.role_id).n <= 1) bad('At least one active owner is needed');
   if (password && String(password).length < 8) bad('Password must be at least 8 characters');
-  update('users', id, { name, email, phone, role_id, active: active === undefined ? undefined : active ? 1 : 0, password_hash: password ? hashPassword(password) : undefined, ...staffProof(req.body) });
+  const saveWork = workDetails(req, id);
+  tx(() => { saveWork(id); update('users', id, { name, email, phone, role_id, active: active === undefined ? undefined : active ? 1 : 0, password_hash: password ? hashPassword(password) : undefined, ...staffProof(req.body) }); });
 }));
 app.get('/api/roles', staff('team.view'), h(() => all('SELECT r.*, (SELECT COUNT(*) FROM users u WHERE u.role_id=r.id AND u.active=1) members FROM roles r ORDER BY r.id').map((r) => ({ ...r, permissions: JSON.parse(r.permissions) }))));
 const cleanPerms = (p) => (Array.isArray(p) ? p.filter((x) => typeof x === 'string' && /^[a-z]+\.(view|edit)$/.test(x)) : []);
 app.post('/api/roles', staff('team.edit'), h((req) => { need(req.body, 'name'); return { id: insert('roles', { name: req.body.name, permissions: cleanPerms(req.body.permissions) }) }; }));
 app.put('/api/roles/:id', staff('team.edit'), h((req) => {
-  if (Number(req.params.id) === ownerRoleId()) bad('The Owner role always has full access');
+  if (get(`SELECT 1 FROM roles WHERE id=? AND permissions LIKE '%"*"%'`, req.params.id)) bad('The Owner and Manager roles always have full access');
   update('roles', req.params.id, { name: req.body.name, permissions: cleanPerms(req.body.permissions) });
 }));
 app.delete('/api/roles/:id', staff('team.edit'), h((req) => {
@@ -861,10 +897,10 @@ app.post('/api/vehicles/bulk-rate', staff('pricing.edit'), h((req) => {
   run(`UPDATE vehicles SET ${sets.map(([k]) => k + '=?').join(',')} WHERE brand=? AND model=? AND COALESCE(variant,'')=COALESCE(?,'')`, ...sets.map(([, v]) => int(v)), brand, model, variant || null);
 }));
 
-const SETTING_KEYS = [...PUBLIC_SETTINGS, 'gstin', 'wa_verify_token', 'wa_app_secret', 'wa_access_token', 'wa_phone_number_id', 'invoice_terms', ...INTEGRATION_KEYS, ...TRACK_KEYS, 'wa_bot', 'wa_bot_mode', 'google_maps_key', 'google_site_verification', 'site_url', ...ADS_KEYS];
+const SETTING_KEYS = [...PUBLIC_SETTINGS, 'gstin', 'wa_verify_token', 'wa_app_secret', 'wa_access_token', 'wa_phone_number_id', 'invoice_terms', ...INTEGRATION_KEYS, ...TRACK_KEYS, 'wa_bot', 'wa_bot_mode', 'google_maps_key', 'google_site_verification', 'site_url', ...ADS_KEYS, ...DL_KEYS];
 // Secret keys never travel back to the browser in full: the admin sees dots and the last 4 characters.
 // Saving a value that still starts with a dot means "unchanged".
-const SECRET_KEYS = new Set(['msg91_auth_key', 'razorpay_key_secret', 'razorpay_webhook_secret', 'wa_app_secret', 'wa_access_token', ...ADS_SECRETS]);
+const SECRET_KEYS = new Set(['msg91_auth_key', 'razorpay_key_secret', 'razorpay_webhook_secret', 'wa_app_secret', 'wa_access_token', 'digilocker_client_secret', ...ADS_SECRETS]);
 const mask = (v) => (v ? '••••••••' + String(v).slice(-4) : '');
 // What each ID must look like, so a wrong paste is caught when saving instead of silently not working.
 const KEY_SHAPE = { ...ADS_SHAPE, ga4_id: [/^G-[A-Z0-9]{4,}$/, 'The Google Analytics ID looks like G-XXXXXXXXXX'], google_ads_id: [/^AW-\d{6,}$/, 'The Google Ads ID looks like AW-123456789'], google_ads_label: [/^[\w-]{4,}$/, 'The conversion label is the part after the "/" in AW-123456789/AbCdEfGh'],
@@ -888,6 +924,10 @@ app.put('/api/settings', staff('settings.edit'), h((req) => {
 app.get('/api/audit', staff('settings.view'), h(() => all('SELECT * FROM audit ORDER BY id DESC LIMIT 200')));
 
 mountIntegrations(app);
+mountHappyDays(app, { storeMessage: storeWhatsAppMessage });
+mountDigilocker(app, { eraseDoc, kycComplete: (id) => !kycMissing(id).length });
+mountHr(app);
+mountConnections(app, { otpLive, payMode, lastBackup });
 mountAds(app, { publicFleet, locationRows, companyInfo });
 
 /* ───────── WhatsApp booking assistant ───────── */

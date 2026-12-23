@@ -14,7 +14,7 @@ const edit = (...m) => m.map((x) => x + '.edit');
 const view = (...m) => m.map((x) => x + '.view');
 const ROLES = [
   ['Owner', ['*']],
-  ['Manager', [...edit(...MODULES.filter((m) => !['team', 'settings'].includes(m))), 'team.view']],
+  ['Manager', ['*']], // same access as the owner, only the title differs
   ['Finance', [...edit('payments', 'expenses', 'loans'), ...view('dashboard', 'analytics', 'bookings', 'customers', 'fleet', 'documents', 'marketing')]],
   ['Operations', [...edit('bookings', 'fleet', 'maintenance', 'documents', 'customers'), ...view('dashboard', 'payments')]],
   ['Sales', [...edit('leads', 'customers', 'bookings'), ...view('dashboard', 'fleet', 'marketing')]],
@@ -22,6 +22,9 @@ const ROLES = [
 const TIERS = [['Daily', 1, 0], ['Weekly', 7, 10], ['Monthly', 30, 25], ['Quarterly', 90, 32], ['Half-yearly', 180, 36], ['Yearly', 365, 40]];
 
 export function ensureBase() {
+  // Older databases gave managers less: raise the role once.
+  if (get('SELECT 1 FROM roles') && !setting('manager_full_access')) run(`UPDATE roles SET permissions='["*"]' WHERE name='Manager'`);
+  setSetting('manager_full_access', '1');
   if (!get('SELECT 1 FROM roles')) for (const [name, permissions] of ROLES) insert('roles', { name, permissions, system: 1 });
   if (!get('SELECT 1 FROM tiers')) for (const [name, min_days, discount_pct] of TIERS) insert('tiers', { name, min_days, discount_pct });
   if (!get('SELECT 1 FROM users')) {
@@ -35,7 +38,8 @@ export function ensureBase() {
 }
 
 function wipe() {
-  for (const t of ['audit', 'tasks', 'maintenance', 'expenses', 'payments', 'damages', 'inspection_photos', 'inspections', 'bookings', 'lead_events', 'leads', 'campaigns', 'loan_payments', 'loans', 'vehicle_docs', 'vehicles', 'customer_docs', 'files', 'customers', 'users', 'roles', 'tiers'])
+  for (const t of ['happy_days', 'happy_sends', 'digilocker_links', 'digilocker_sessions']) if (get(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`, t)) run(`DELETE FROM ${t}`); // before customers: they point to them
+  for (const t of ['hr_profiles', 'attendance', 'leaves', 'hr_holidays', 'hr_sites', 'hr_docs', 'salary_advances', 'payslips', 'audit', 'tasks', 'maintenance', 'expenses', 'payments', 'damages', 'inspection_photos', 'inspection_videos', 'inspections', 'bookings', 'lead_events', 'leads', 'campaigns', 'loan_payments', 'loans', 'vehicle_docs', 'vehicles', 'customer_docs', 'files', 'customers', 'users', 'roles', 'tiers'])
     run(`DELETE FROM ${t}`);
   for (const t of ['booking_charges', 'agreements', 'wa_messages', 'gps_positions', 'online_orders', 'otps', 'model_photos', 'vehicle_photos']) run(`DELETE FROM ${t}`);
 }

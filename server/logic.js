@@ -1,5 +1,7 @@
 import { all, get, localDate, addDays } from './db.js';
+import { brokenConnections } from './connections.js';
 import { hasPerm } from './auth.js';
+import { upcomingHappyDays } from './happy.js';
 import { rentalDays, DAY } from '../shared/pricing.js';
 
 // A vehicle's own photo, otherwise the first photo uploaded for its model.
@@ -107,10 +109,19 @@ export function alerts(staff) {
   for (const c of all(`SELECT id,name,dl_expiry FROM customers WHERE dl_expiry IS NOT NULL AND dl_expiry<=? AND id IN(SELECT customer_id FROM bookings WHERE status IN('confirmed','active'))`, localDate(addDays(new Date(), 15)))) {
     push('customers', 'warning', 'kyc', `Driving licence ${dayDiff(c.dl_expiry) < 0 ? 'expired' : 'expiring'} — ${c.name}`, `Expiry ${c.dl_expiry}`, `/admin/customers/${c.id}`, dayDiff(c.dl_expiry));
   }
+  for (const d of upcomingHappyDays(1)) {
+    if (d.sent[d.in_days ? 'offer' : 'greeting']) continue;
+    push('customers', 'info', 'happy', `${d.label} ${d.in_days ? 'tomorrow' : 'today'} — ${d.customer_name}`, d.in_days ? 'Send a special offer before the day' : 'Send a greeting', '/admin/customers?view=happy', d.in_days);
+  }
   const fresh = get(`SELECT COUNT(*) n FROM leads WHERE status='new'`).n;
   if (fresh) push('leads', 'info', 'lead', `${fresh} new lead${fresh === 1 ? '' : 's'} to contact`, 'Reply quickly — fast replies convert better', '/admin/leads', 0);
   const fu = get(`SELECT COUNT(*) n FROM leads WHERE status NOT IN('converted','lost') AND follow_up_at IS NOT NULL AND follow_up_at<=?`, new Date().toISOString()).n;
   if (fu) push('leads', 'warning', 'lead', `${fu} lead follow-up${fu === 1 ? '' : 's'} due`, 'Scheduled follow-ups have reached their time', '/admin/leads', 0);
+
+  for (const c of brokenConnections()) push('settings', 'critical', 'connection', `${c.name} is not working`, c.message, '/admin/api', 0);
+
+  const lv = get(`SELECT COUNT(*) n FROM leaves WHERE status='pending'`).n;
+  if (lv) push('hr', 'warning', 'leave', `${lv} leave request${lv === 1 ? '' : 's'} waiting`, 'Approve or reject in HR & Payroll', '/admin/hr?tab=leaves', 0);
 
   const rank = { critical: 0, warning: 1, info: 2 };
   return out.sort((a, b) => rank[a.severity] - rank[b.severity] || (a.days ?? 0) - (b.days ?? 0));

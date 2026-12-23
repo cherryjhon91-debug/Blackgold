@@ -7,6 +7,7 @@ import { Badge, Loading, Modal, Tabs, Form, PhotoInput, toast, act, confirmBox }
 import { BookingStepper, Bill, PaymentList, InspectionView, InvoiceModal, NoBookings, ChargeList } from '../components/BookingParts.jsx';
 import { AgreementModal } from '../components/Agreement.jsx';
 import AppDownloads from '../components/AppDownloads.jsx';
+import HappyDays from '../components/HappyDays.jsx';
 import { api, post, put, useData } from '../lib/api.js';
 import { inr, fmtDateTime, num } from '../lib/format.js';
 
@@ -18,10 +19,35 @@ const KYC_TEXT = {
   rejected: ['KYC needs attention', 'Please correct the details below and submit again.', 'crit'],
 };
 
+// DigiLocker sends the customer back here with ?code=…&state=…. It is taken out of the address at once and kept for a
+// moment, so it survives signing in (the phone app opens DigiLocker in the browser, where the customer may be signed out).
+const DL_KEY = 'bg_digilocker';
+function catchDigilocker() {
+  const p = new URLSearchParams(location.search);
+  if (p.get('state') && (p.get('code') || p.get('error'))) {
+    sessionStorage.setItem(DL_KEY, JSON.stringify({ code: p.get('code'), state: p.get('state') }));
+    history.replaceState(history.state, '', location.pathname);
+  }
+  return !!sessionStorage.getItem(DL_KEY);
+}
+
 export default function Account() {
   const { me, ready, refreshMe, signOut } = useSite();
   const nav = useNavigate();
-  const [tab, setTab] = useState('bookings');
+  const [reading, setReading] = useState(catchDigilocker);
+  const [tab, setTab] = useState(reading ? 'kyc' : 'bookings');
+  useEffect(() => {
+    const kept = me && sessionStorage.getItem(DL_KEY); if (!kept) return;
+    sessionStorage.removeItem(DL_KEY); const back = JSON.parse(kept);
+    (async () => {
+      try {
+        if (!back.code) throw new Error('DigiLocker was cancelled. You can try again or upload photos instead.');
+        const r = await post('/me/digilocker/finish', back);
+        toast(r.submitted ? 'Details received from DigiLocker and sent for verification' : `Details received. DigiLocker did not share your ${r.licence ? 'Aadhaar' : 'driving licence'}: please add it below.`);
+      } catch (e) { toast(e.message, 'error'); }
+      await refreshMe(); setReading(false);
+    })();
+  }, [me]);
   useEffect(() => { if (ready && !me) nav('/login', { replace: true }); }, [ready, me]);
   if (!me) return <Loading />;
   const [title, text, tone] = KYC_TEXT[me.kyc_status] || KYC_TEXT.pending;
@@ -40,7 +66,13 @@ export default function Account() {
         )}
         <Tabs tabs={[['bookings', 'My bookings'], ['kyc', <span key="k">KYC <Badge value={me.kyc_status} tone={tone} /></span>], ['profile', 'Profile']]} value={tab} onChange={setTab} />
         {tab === 'bookings' && <Bookings />}
-        {tab === 'kyc' && <Kyc me={me} onSaved={refreshMe} />}
+        {tab === 'kyc' && <div className="stack loose">
+          <DigiLocker me={me} reading={reading} refresh={refreshMe} />
+          <Kyc key={me.digilocker?.link?.linked_at || 'manual'} me={me} onSaved={refreshMe} />
+          <HappyDays days={me.happy_days} addUrl="/me/happy-days" removeUrl={(d) => `/me/happy-days/${d.id}`} onChange={refreshMe}>
+            <p className="small muted">Add your birthday, anniversary or any special date, as many as you like. We will send you greetings and special discounts on WhatsApp for these days. Remove a date any time to stop.</p>
+          </HappyDays>
+        </div>}
         {tab === 'profile' && (
           <div className="card pad">
             <Form initial={me} submitLabel="Save profile" onSubmit={async (v) => { await put('/me', v); await refreshMe(); toast('Profile saved'); }}
@@ -176,17 +208,47 @@ function BookingModal({ id, onClose }) {
   );
 }
 
+function DigiLocker({ me, reading, refresh }) {
+  const [busy, setBusy] = useState(false);
+  const [away, setAway] = useState(false); // phone app: DigiLocker is open in the browser, look for the result on return
+  useEffect(() => {
+    if (!away) return undefined;
+    const back = () => { if (!document.hidden) refresh(); };
+    document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back);
+  }, [away]);
+  const { enabled, link } = me.digilocker || {};
+  if (me.kyc_status === 'verified' && !link) return null;
+  const start = async () => {
+    setBusy(true);
+    try { const r = await post('/me/digilocker/start'); if (window.Capacitor) { setAway(true); setBusy(false); } window.location.assign(r.url); } catch (e) { toast(e.message, 'error'); setBusy(false); }
+  };
+  return (
+    <div className="card pad row between wrap digi">
+      <div className="row top grow"><span className="step-n"><Icon name={link ? 'check' : 'shield'} size={20} /></span>
+        <div><h3>{link ? 'Added from DigiLocker' : 'Add details from DigiLocker'}</h3>
+          <p className="muted small">{reading ? 'Reading your documents from DigiLocker…'
+            : link ? [link.dl_number && `Driving licence ${link.dl_number}`, link.aadhaar_last4 && `Aadhaar ending ${link.aadhaar_last4}`].filter(Boolean).join(' · ')
+              : enabled ? 'Sign in to DigiLocker and share your driving licence and Aadhaar. No typing and no photos needed.'
+                : 'Available soon. For now, please fill in the details and upload photos below.'}</p>
+          {away && <p className="small gold">Finish in the browser, then come back to this app.</p>}</div></div>
+      {me.kyc_status !== 'verified' && <button className={'btn' + (link ? '' : ' primary')} disabled={!enabled || busy || reading} onClick={start}>{busy ? 'Opening…' : link ? 'Get again' : enabled ? 'Continue with DigiLocker' : 'Available soon'}</button>}
+    </div>
+  );
+}
+
 function Kyc({ me, onSaved }) {
   const [docs, setDocs] = useState(() => Object.fromEntries((me.docs || []).map((d) => [d.kind, d.file_id])));
   const locked = me.kyc_status === 'verified';
+  // Details that came from DigiLocker are official and cannot be typed over, and need no photo.
+  const link = me.digilocker?.link; const dlDone = !!link?.dl_number && link.dl_number === me.dl_number; const idDone = !!link?.aadhaar_last4 && /^X/.test(me.aadhaar_number || '');
   return (
     <div className="card pad stack">
       {locked && <div className="note">Your KYC is verified. Contact us if any detail needs to change.</div>}
       <Form initial={me} submitLabel={me.kyc_status === 'pending' ? 'Submit for verification' : 'Update documents'}
-        fields={[{ name: 'dl_number', label: 'Driving licence number', required: true, disabled: locked }, { name: 'dl_expiry', label: 'Licence valid till', type: 'date', disabled: locked },
-          { name: 'aadhaar_number', label: 'Aadhaar number', required: true, placeholder: '12 digits', disabled: locked, full: true }]}
+        fields={[{ name: 'dl_number', label: 'Driving licence number', required: true, disabled: locked || dlDone }, { name: 'dl_expiry', label: 'Licence valid till', type: 'date', disabled: locked || (dlDone && !!link.dl_expiry) },
+          { name: 'aadhaar_number', label: 'Aadhaar number', required: true, placeholder: '12 digits', disabled: locked || idDone, full: true }]}
         onSubmit={async (v) => { await post('/me/kyc', { ...v, docs }); await onSaved(); toast('Documents submitted'); }}>
-        <div><div className="label" style={{ marginBottom: 8 }}>Document photos <span className="dim">(clear photo, all corners visible)</span></div>
+        <div><div className="label" style={{ marginBottom: 8 }}>Document photos <span className="dim">{dlDone && idDone ? '(not needed: your documents came from DigiLocker)' : dlDone ? '(only Aadhaar is needed, clear photo with all corners visible)' : idDone ? '(only the licence is needed, clear photo with all corners visible)' : '(clear photo, all corners visible)'}</span></div>
           <div className="photo-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(130px,1fr))' }}>
             {KYC_DOCS.map(([k, l]) => <PhotoInput key={k} label={l} value={docs[k]} onChange={(id) => setDocs((d) => ({ ...d, [k]: id }))} />)}
           </div>

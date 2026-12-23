@@ -201,22 +201,25 @@ export async function syncAds() {
   return { synced: ok, errors };
 }
 
+// Checks the saved keys against the real account.
+export async function testAds(platform) {
+  if (platform === 'meta') {
+    if (!adsConnected().meta) bad('Save the access token, ad account ID and Page ID first.');
+    const a = await meta(act(), { params: { fields: 'name,currency,account_status,amount_spent' } }); const p = await meta(setting('meta_page_id'), { params: { fields: 'name' } });
+    if (a.account_status !== 1) bad(`Meta ad account "${a.name}" is not active (status ${a.account_status}). Check billing in Meta Ads Manager.`);
+    return { message: `Connected: ad account "${a.name}" (${a.currency}) · Page "${p.name}"` };
+  }
+  if (!adsConnected().google) bad('Save the client ID and secret, connect the Google account and enter the customer ID first.');
+  const r = await google(`customers/${cid()}/googleAds:search`, { query: 'SELECT customer.descriptive_name, customer.currency_code, customer.status FROM customer LIMIT 1' });
+  const cu = r.results?.[0]?.customer || {}; return { message: `Connected: Google Ads account "${cu.descriptiveName || cid()}" (${cu.currencyCode || '?'}, ${cu.status || '?'})` };
+}
+
 const oauthStates = new Map();
 export function mountAds(app, { publicFleet, locationRows, companyInfo }) {
   const edit = staff('marketing.edit'); const view = staff('marketing.view');
   app.get('/api/ads/status', view, h(() => ({ ...adsConnected(), google_signed_in: !!setting('google_ads_refresh_token'), site_url: setting('site_url') })));
-  // Checks the saved keys against the real account.
-  app.post('/api/ads/test/:platform', staff('settings.view'), h(async (req) => {
-    if (req.params.platform === 'meta') {
-      if (!adsConnected().meta) bad('Save the access token, ad account ID and Page ID first.');
-      const a = await meta(act(), { params: { fields: 'name,currency,account_status,amount_spent' } }); const p = await meta(setting('meta_page_id'), { params: { fields: 'name' } });
-      if (a.account_status !== 1) bad(`Meta ad account "${a.name}" is not active (status ${a.account_status}). Check billing in Meta Ads Manager.`);
-      return { message: `Connected: ad account "${a.name}" (${a.currency}) · Page "${p.name}"` };
-    }
-    if (!adsConnected().google) bad('Save the client ID and secret, connect the Google account and enter the customer ID first.');
-    const r = await google(`customers/${cid()}/googleAds:search`, { query: 'SELECT customer.descriptive_name, customer.currency_code, customer.status FROM customer LIMIT 1' });
-    const cu = r.results?.[0]?.customer || {}; return { message: `Connected: Google Ads account "${cu.descriptiveName || cid()}" (${cu.currencyCode || '?'}, ${cu.status || '?'})` };
-  }));
+  app.post('/api/ads/test/:platform', staff('settings.view'), h((req) => testAds(req.params.platform)));
+
   // "Connect Google account": the owner signs in once and Google gives us a long-lived token.
   app.post('/api/ads/google/connect', staff('settings.edit'), h((req) => {
     if (!setting('google_ads_client_id') || !setting('google_ads_client_secret')) bad('Save the OAuth client ID and client secret first.');

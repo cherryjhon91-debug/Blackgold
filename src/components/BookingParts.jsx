@@ -61,6 +61,7 @@ export function InspectionView({ ins, earlier = [] }) {
       ) : null}
       {ins.notes && <p className="muted small">{ins.notes}</p>}
       {ins.photos?.length > 0 && <div className="photo-grid">{ins.photos.map((p) => <a key={p.file_id} className="photo has" href={fileUrl(p.file_id)} target="_blank" rel="noreferrer"><img src={fileUrl(p.file_id)} alt={p.angle} loading="lazy" /><span className="cap">{p.angle}</span></a>)}</div>}
+      {ins.videos?.length > 0 && <div className="stack tight"><h4>Damage videos</h4><div className="video-grid">{ins.videos.map((v) => <figure key={v.file_id}><video src={fileUrl(v.file_id) + '#t=0.1'} controls playsInline preload="metadata" aria-label={v.label} /><figcaption className="tiny dim">{v.label}</figcaption></figure>)}</div></div>}
       {(ins.damages?.length > 0 || earlier.length > 0) && <DamageMap readOnly existing={earlier} value={ins.damages} />}
     </div>
   );

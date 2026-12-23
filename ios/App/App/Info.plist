@@ -21,7 +21,11 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Black Gold uses the camera to photograph your driving licence, Aadhaar and the car at pickup and return.</string>
+	<string>Black Gold uses the camera to photograph your driving licence, Aadhaar and the car at pickup and return, and for staff attendance photos.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Staff share their location when they check in to or out of work.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Used only when staff film the car with the phone's own camera at pickup and return.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Black Gold lets you choose photos of your documents and of the car from your library.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

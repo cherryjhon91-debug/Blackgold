@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
@@ -7,18 +7,24 @@ import { api, post, put, del, useData, token, BASE } from '../lib/api.js';
 import { inr, fmtDate, fmtDateTime, ago, cap, initials } from '../lib/format.js';
 import { tierRate } from '../../shared/pricing.js';
 
+const moduleName = (m) => (m === 'hr' ? 'HR & payroll' : cap(m));
+
 export function Team() {
   const { can, modules, user } = useAdmin();
   const { data: users, reload: reloadUsers } = useData('/users');
   const { data: roles, reload: reloadRoles } = useData('/roles');
+  const { data: work } = useData('/hr/onboarding');
   const [tab, setTab] = useState('people'); const [modal, setModal] = useState(null);
-  if (!users || !roles) return <Loading />;
+  if (!users || !roles || !work) return <Loading />;
   const edit = can('team.edit');
   const roleOptions = roles.map((r) => ({ value: r.id, label: r.name }));
   const userFields = (isNew) => [{ name: 'name', label: 'Full name', required: true }, { name: 'phone', label: 'Mobile number', type: 'tel' }, { name: 'email', label: 'Email (used to sign in)', type: 'email', required: true },
     { name: 'role_id', label: 'Role', type: 'select', options: roleOptions, required: true }, { name: 'password', label: isNew ? 'Password' : 'New password (leave blank to keep)', type: 'password', required: isNew, hint: 'At least 8 characters', autoComplete: 'new-password' },
     ...(isNew ? [] : [{ name: 'active', label: 'Can sign in', type: 'checkbox' }]),
     { name: 'joined_on', label: 'Joining date', type: 'date' }, { name: 'emergency_phone', label: 'Emergency contact number', type: 'tel' },
+    { name: 'shift_start', label: 'Work starts at', type: 'time', default: isNew ? work.shift_start : undefined, hint: isNew ? undefined : `Blank means the usual time, ${work.shift_start}` }, { name: 'shift_end', label: 'Work ends at', type: 'time', default: isNew ? work.shift_end : undefined, hint: isNew ? undefined : `Blank means the usual time, ${work.shift_end}` },
+    { name: 'work_address', label: 'Office working address', type: 'textarea', rows: 2, full: true, placeholder: 'Building, street, area, city' },
+    ...(work.sites.length ? [{ name: 'work_site_id', label: 'Office for attendance', type: 'select', full: true, placeholder: 'Nearest office', options: work.sites.map((s) => ({ value: s.id, label: s.name })), hint: 'Check-in distance is measured from this office. Add offices in HR & Payroll → Rules & offices.' }] : []),
     { name: 'address', label: 'Home address', full: true },
     { name: 'id_type', label: 'ID proof type', type: 'select', options: ['Aadhaar card', 'PAN card', 'Driving licence', 'Voter ID', 'Passport'].map((x) => ({ value: x, label: x })) }, { name: 'id_number', label: 'ID proof number' },
     { name: 'id_front_file_id', label: 'ID proof: front', type: 'photo' }, { name: 'id_back_file_id', label: 'ID proof: back', type: 'photo' }, { name: 'photo_file_id', label: 'Employee photo', type: 'photo' }];
@@ -42,7 +48,7 @@ export function Team() {
                 <div key={r.id} className="card pad stack">
                   <div className="row between"><div><h3>{r.name}</h3><span className="small muted">{r.members} member{r.members === 1 ? '' : 's'}</span></div>{edit && !owner && <button className="btn sm" onClick={() => setModal({ kind: 'role', row: r })}><Icon name="edit" size={14} />Edit access</button>}</div>
                   {owner ? <p className="muted small">Full access to everything, including team, pricing and settings.</p> : (
-                    <div className="row wrap" style={{ gap: 6 }}>{modules.filter((m) => r.permissions.some((p) => p.startsWith(m + '.'))).map((m) => <Badge key={m} tone={r.permissions.includes(m + '.edit') ? 'gold' : ''}>{cap(m)} · {r.permissions.includes(m + '.edit') ? 'manage' : 'view'}</Badge>)}{!r.permissions.length && <span className="dim small">No access yet</span>}</div>
+                    <div className="row wrap" style={{ gap: 6 }}>{modules.filter((m) => r.permissions.some((p) => p.startsWith(m + '.'))).map((m) => <Badge key={m} tone={r.permissions.includes(m + '.edit') ? 'gold' : ''}>{moduleName(m)} · {r.permissions.includes(m + '.edit') ? 'manage' : 'view'}</Badge>)}{!r.permissions.length && <span className="dim small">No access yet</span>}</div>
                   )}
                 </div>
               );
@@ -72,9 +78,9 @@ function RoleModal({ role, modules, onClose, onDone }) {
         <div className="field"><label htmlFor="rn">Role name</label><input id="rn" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Field executive" /></div>
         <div className="perm-grid" role="group" aria-label="Permissions">
           <span className="h">Section</span><span className="h">No access</span><span className="h">View</span><span className="h">Manage</span>
-          {modules.map((m) => [<span key={m}>{cap(m)}</span>, ...['none', 'view', 'edit'].map((lvl) => <label key={m + lvl}><input type="radio" name={'perm-' + m} checked={perms[m] === lvl} onChange={() => setPerms({ ...perms, [m]: lvl })} style={{ accentColor: 'var(--gold)', width: 17, height: 17 }} aria-label={`${m} ${lvl}`} /></label>)])}
+          {modules.map((m) => [<span key={m}>{moduleName(m)}</span>, ...['none', 'view', 'edit'].map((lvl) => <label key={m + lvl}><input type="radio" name={'perm-' + m} checked={perms[m] === lvl} onChange={() => setPerms({ ...perms, [m]: lvl })} style={{ accentColor: 'var(--gold)', width: 17, height: 17 }} aria-label={`${m} ${lvl}`} /></label>)])}
         </div>
-        <p className="tiny dim">Everyone can see the dashboard, alerts for their sections, and their own tasks.</p>
+        <p className="tiny dim">Everyone can see the dashboard, alerts for their sections, and their own tasks and attendance. HR & payroll shows salaries, bank details and attendance photos.</p>
       </div>
     </Modal>
   );
@@ -156,46 +162,57 @@ export function Settings() {
 
 // One place for every outside service the business connects to. Each card says what the key does,
 // where to find it, and whether it is working. Secret keys come back from the server as dots + last 4 characters.
-function ApiKeys({ s, edit, save }) {
+// only: show just that service (the API Dashboard opens one at a time).
+const OnlyCard = createContext(null);
+const Card = ({ id, icon, title, badge, children }) => { const only = useContext(OnlyCard); return only && only !== id ? null : <section className={(only ? '' : 'card pad ') + 'stack key-card'}><div className="row between wrap"><h3 className="row" style={{ gap: 10 }}><span className="key-ico"><Icon name={icon} size={18} /></span>{title}</h3>{badge}</div>{children}</section>; };
+const Url = ({ label, url }) => <div className="field"><label>{label}</label><div className="row" style={{ gap: 8 }}><input className="input code" readOnly value={url} onFocus={(e) => e.target.select()} aria-label={label} /><button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(url).then(() => toast('Copied'))}>Copy</button></div></div>;
+// Sends only its own boxes, so saving one service can never put back an old value of another.
+const KeyForm = ({ initial, fields, onSubmit, submitLabel }) => <Form key={fields.map((x) => initial[x.name]).join('|')} initial={initial} fields={fields} submitLabel={submitLabel} onSubmit={(v) => onSubmit(Object.fromEntries(fields.map((x) => [x.name, v[x.name] ?? ''])))} />;
+export function ApiKeys({ s, edit, save, only }) {
   const { data: st, reload } = useData('/integrations/status');
   if (!st) return <Loading />;
   const saveAll = async (v) => { await save(v); reload(); };
   const f = (fields) => fields.map((x) => ({ ...x, disabled: !edit, full: true }));
-  const base = s.site_url || location.origin; const copy = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copied'));
-  const Url = ({ label, url }) => <div className="field"><label>{label}</label><div className="row" style={{ gap: 8 }}><input className="input code" readOnly value={url} onFocus={(e) => e.target.select()} aria-label={label} /><button type="button" className="btn" onClick={() => copy(url)}>Copy</button></div></div>;
-  const Card = ({ icon, title, badge, children }) => <section className="card pad stack key-card"><div className="row between wrap"><h3 className="row" style={{ gap: 10 }}><span className="key-ico"><Icon name={icon} size={18} /></span>{title}</h3>{badge}</div>{children}</section>;
+  const base = s.site_url || location.origin;
   const on = (ok, yes = 'Connected', no = 'Not added') => <Badge tone={ok ? 'good' : ''}>{ok ? yes : no}</Badge>;
   const waApi = !!(s.wa_access_token && s.wa_phone_number_id);
   return (
-    <div className="stack loose">
-      <div className="note">Paste each key exactly as the provider shows it and press Save. Secret keys are hidden after saving — you will only see the last 4 characters. To replace one, clear the box and paste the new key. To switch a service off, clear its boxes and save.{!edit && <> <b>Your role can view this page but not change it.</b></>}</div>
+    <OnlyCard.Provider value={only || null}><div className="stack loose">
+      {!only && <div className="note">Paste each key exactly as the provider shows it and press Save. Secret keys are hidden after saving — you will only see the last 4 characters. To replace one, clear the box and paste the new key. To switch a service off, clear its boxes and save.{!edit && <> <b>Your role can view this page but not change it.</b></>}</div>}
 
-      <Card icon="shield" title="Customer login OTP — MSG91" badge={<Badge tone={st.otp === 'live' ? 'good' : 'warn'}>{st.otp === 'live' ? 'Live' : 'Test mode'}</Badge>}>
+      <Card id="msg91" icon="shield" title="Customer login OTP — MSG91" badge={<Badge tone={st.otp === 'live' ? 'good' : 'warn'}>{st.otp === 'live' ? 'Live' : 'Test mode'}</Badge>}>
         <p className="muted small">{st.otp === 'live' ? 'Customers get a real 6-digit OTP by SMS.' : <>No SMS is sent yet: every customer signs in with the test OTP <b className="mono">{st.test_otp}</b>. Add both values below and real SMS OTPs start at once.</>}</p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save MSG91" fields={f([{ name: 'msg91_auth_key', label: 'Auth Key', hint: 'MSG91 dashboard → profile menu → Authkey' }, { name: 'msg91_template_id', label: 'OTP Template ID', hint: 'MSG91 → OTP → Templates. The template must be DLT-approved and contain ##OTP##.' }])} />
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save MSG91" fields={f([{ name: 'msg91_auth_key', label: 'Auth Key', hint: 'MSG91 dashboard → profile menu → Authkey' }, { name: 'msg91_template_id', label: 'OTP Template ID', hint: 'MSG91 → OTP → Templates. The template must be DLT-approved and contain ##OTP##.' }])} />
       </Card>
 
-      <Card icon="wallet" title="Online payments — Razorpay" badge={<Badge tone={st.pay === 'live' ? 'good' : 'warn'}>{st.pay === 'live' ? 'Live' : st.pay === 'test' ? 'Test keys' : 'Demo mode'}</Badge>}>
+      <Card id="razorpay" icon="wallet" title="Online payments — Razorpay" badge={<Badge tone={st.pay === 'live' ? 'good' : 'warn'}>{st.pay === 'live' ? 'Live' : st.pay === 'test' ? 'Test keys' : 'Demo mode'}</Badge>}>
         <p className="muted small">{st.pay === 'demo' ? 'No real money moves yet: the customer app shows a practice payment screen.' : st.pay === 'test' ? 'Razorpay test keys are in use: only test cards / test UPI work. Switch to the rzp_live_… keys to collect real money.' : 'Customers pay deposit and rent from their bookings; each payment is added to the booking.'}</p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save Razorpay" fields={f([{ name: 'razorpay_key_id', label: 'Key ID', placeholder: 'rzp_live_…', hint: 'Razorpay dashboard → Account & Settings → API Keys' }, { name: 'razorpay_key_secret', label: 'Key Secret' }, { name: 'razorpay_webhook_secret', label: 'Webhook secret (recommended)', hint: 'Records a payment even if the customer closes the app midway. Add the address below in Razorpay → Webhooks with the event "payment.captured" and the same secret.' }])} />
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save Razorpay" fields={f([{ name: 'razorpay_key_id', label: 'Key ID', placeholder: 'rzp_live_…', hint: 'Razorpay dashboard → Account & Settings → API Keys' }, { name: 'razorpay_key_secret', label: 'Key Secret' }, { name: 'razorpay_webhook_secret', label: 'Webhook secret (recommended)', hint: 'Records a payment even if the customer closes the app midway. Add the address below in Razorpay → Webhooks with the event "payment.captured" and the same secret.' }])} />
         <Url label="Razorpay webhook address" url={`${base}/api/webhooks/razorpay`} />
       </Card>
 
-      <Card icon="chat" title="WhatsApp Business API — Meta" badge={on(waApi)}>
+      <Card id="digilocker" icon="id" title="KYC from DigiLocker" badge={<Badge tone={st.digilocker ? 'good' : ''}>{st.digilocker ? 'On' : 'Not ready'}</Badge>}>
+        <p className="muted small">Customers sign in to DigiLocker and share their driving licence and Aadhaar, so they need not type or photograph them. Your team still verifies each customer. Until all the details are saved, customers see "available soon".</p>
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save DigiLocker" fields={f([{ name: 'digilocker_client_id', label: 'Client ID', hint: 'Register the business as a Requester at partners.apisetu.gov.in. After approval, create an app there to get both values. Ask for access to issued documents, e-Aadhaar and profile details.' }, { name: 'digilocker_client_secret', label: 'Client Secret' },
+          { name: 'site_url', label: 'Website address', placeholder: 'https://www.example.com', hint: 'The address where customers open this website. Needed for DigiLocker to send them back.' }])} />
+        <Url label="Redirect address to register in DigiLocker (exactly as shown)" url={`${base}/account`} />
+      </Card>
+
+      <Card id="wa_api" icon="chat" title="WhatsApp Business API — Meta" badge={on(waApi)}>
         <p className="muted small">Optional. The simple way is the <b>WhatsApp</b> tab (scan a QR code once). Use these keys only if you have an official WhatsApp Business API number from Meta: incoming messages become leads and replies go out through the API.</p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save WhatsApp API" fields={f([{ name: 'wa_access_token', label: 'Permanent access token', hint: 'Meta Business → System users → Generate token (whatsapp_business_messaging)' }, { name: 'wa_phone_number_id', label: 'Phone number ID', hint: 'Meta for Developers → your app → WhatsApp → API setup' }, { name: 'wa_app_secret', label: 'App secret', hint: 'App settings → Basic. Used to check that messages really come from Meta.' }, { name: 'wa_verify_token', label: 'Verify token', hint: 'Any word you choose; type the same word in Meta when adding the webhook below.' }])} />
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save WhatsApp API" fields={f([{ name: 'wa_access_token', label: 'Permanent access token', hint: 'Meta Business → System users → Generate token (whatsapp_business_messaging)' }, { name: 'wa_phone_number_id', label: 'Phone number ID', hint: 'Meta for Developers → your app → WhatsApp → API setup' }, { name: 'wa_app_secret', label: 'App secret', hint: 'App settings → Basic. Used to check that messages really come from Meta.' }, { name: 'wa_verify_token', label: 'Verify token', hint: 'Any word you choose; type the same word in Meta when adding the webhook below.' }])} />
         <Url label="WhatsApp webhook address (Callback URL)" url={`${base}/api/webhooks/whatsapp`} />
       </Card>
 
-      <Card icon="megaphone" title="Google Ads, Analytics & Meta Pixel" badge={on(s.ga4_id || s.google_ads_id || s.meta_pixel_id, 'Tracking on')}>
+      <Card id="tracking" icon="megaphone" title="Google Ads, Analytics & Meta Pixel" badge={on(s.ga4_id || s.google_ads_id || s.meta_pixel_id, 'Tracking on')}>
         <p className="muted small">These go on the customer website so you can see visitors and which ads bring bookings. Every confirmed booking is reported as a conversion with its amount.</p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save tracking IDs" fields={f([{ name: 'ga4_id', label: 'Google Analytics 4 — Measurement ID', placeholder: 'G-XXXXXXXXXX', hint: 'analytics.google.com → Admin → Data streams → your website' }, { name: 'google_ads_id', label: 'Google Ads — Conversion ID', placeholder: 'AW-123456789', hint: 'Google Ads → Goals → Conversions → your action → Tag setup' },
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save tracking IDs" fields={f([{ name: 'ga4_id', label: 'Google Analytics 4 — Measurement ID', placeholder: 'G-XXXXXXXXXX', hint: 'analytics.google.com → Admin → Data streams → your website' }, { name: 'google_ads_id', label: 'Google Ads — Conversion ID', placeholder: 'AW-123456789', hint: 'Google Ads → Goals → Conversions → your action → Tag setup' },
           { name: 'google_ads_label', label: 'Google Ads — Conversion label', placeholder: 'AbCdEfGhIjK', hint: 'The part after the "/" in send_to: AW-123456789/AbCdEfGhIjK. Needed for bookings to count as conversions.' }, { name: 'meta_pixel_id', label: 'Meta (Facebook / Instagram) Pixel ID', placeholder: '123456789012345', hint: 'Meta Events Manager → Data sources → your pixel' }])} />
       </Card>
 
-      <Card icon="megaphone" title="Run ads: Meta (Facebook + Instagram)" badge={on(s.meta_ads_token && s.meta_ad_account_id && s.meta_page_id)}>
+      <Card id="meta_ads" icon="megaphone" title="Run ads: Meta (Facebook + Instagram)" badge={on(s.meta_ads_token && s.meta_ad_account_id && s.meta_page_id)}>
         <p className="muted small">With these, Marketing → New campaign can create, start, pause and measure Facebook / Instagram ads for you. The ad spend is charged by Meta to the payment method on your ad account, not through this app.</p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save Meta ad account" fields={f([
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save Meta ad account" fields={f([
           { name: 'meta_ads_token', label: 'Access token (system user)', hint: 'Meta Business settings → Users → System users → Generate token, with ads_management, ads_read, pages_manage_ads, pages_read_engagement and pages_show_list. Choose "never expires".' },
           { name: 'meta_ad_account_id', label: 'Ad account ID', placeholder: '1234567890123456', hint: 'Ads Manager → account menu. Only the number, without "act_".' },
           { name: 'meta_page_id', label: 'Facebook Page ID', hint: 'Your Page → About → Page transparency → Page ID' },
@@ -204,10 +221,10 @@ function ApiKeys({ s, edit, save }) {
         <div><button type="button" className="btn" onClick={() => act(async () => toast((await post('/ads/test/meta')).message))}>Test Meta connection</button></div>
       </Card>
 
-      <Card icon="search" title="Run ads: Google Ads (Search)" badge={on(s.google_ads_refresh_token && s.google_ads_customer_id && s.google_ads_client_id)}>
+      <Card id="google_ads" icon="search" title="Run ads: Google Ads (Search)" badge={on(s.google_ads_refresh_token && s.google_ads_customer_id && s.google_ads_client_id)}>
         <p className="muted small">With these, the app can create and run Google Search campaigns (keywords, headlines, budget). Steps: 1) in Google Cloud Console enable the "Google Ads API" and apply for production access, 2) create an OAuth client of type "Web application" and add the address below as an authorised redirect URI, 3) save the client ID and secret here, 4) press Connect and sign in with the Google account that owns the ads account.</p>
         <Url label="Authorised redirect URI (add this to the OAuth client)" url={`${location.origin}/api/ads/google/callback`} />
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save Google Ads details" fields={f([
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save Google Ads details" fields={f([
           { name: 'google_ads_client_id', label: 'OAuth client ID', placeholder: '…apps.googleusercontent.com' }, { name: 'google_ads_client_secret', label: 'OAuth client secret' },
           { name: 'google_ads_customer_id', label: 'Google Ads customer ID', placeholder: '1234567890', hint: 'The 10-digit number at the top right of Google Ads.' },
           { name: 'google_ads_login_customer_id', label: 'Manager account ID (optional)', hint: 'Only if the ads account is managed through a manager (MCC) account.' },
@@ -217,21 +234,21 @@ function ApiKeys({ s, edit, save }) {
           <button type="button" className="btn" onClick={() => act(async () => toast((await post('/ads/test/google')).message))}>Test Google Ads connection</button>{s.google_ads_refresh_token && <Badge tone="good">Google account signed in</Badge>}</div>
       </Card>
 
-      <Card icon="pin" title="Google Maps" badge={on(s.google_maps_key, 'Saved')}>
+      <Card id="maps" icon="pin" title="Google Maps" badge={on(s.google_maps_key, 'Saved')}>
         <p className="muted small">Live tracking already works without a key (it uses the free OpenStreetMap). Keep your Google Maps key here for when Google maps / address search is switched on — <b>it is saved but not used by the app yet.</b></p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save Maps key" fields={f([{ name: 'google_maps_key', label: 'Maps JavaScript API key', placeholder: 'AIza…', hint: 'Google Cloud Console → APIs & Services → Credentials. Restrict it to your website address.' }])} />
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save Maps key" fields={f([{ name: 'google_maps_key', label: 'Maps JavaScript API key', placeholder: 'AIza…', hint: 'Google Cloud Console → APIs & Services → Credentials. Restrict it to your website address.' }])} />
       </Card>
 
-      <Card icon="home" title="Website" badge={on(s.site_url, 'Address set')}>
+      <Card id="website" icon="home" title="Website" badge={on(s.site_url, 'Address set')}>
         <p className="muted small">Your live website address is used in the webhook addresses above. The Search Console code proves to Google that the site is yours, so it can appear in Google search.</p>
-        <Form initial={s} onSubmit={saveAll} submitLabel="Save website details" fields={f([{ name: 'site_url', label: 'Website address', placeholder: 'https://www.yourdomain.com', hint: 'Your GoDaddy domain, once the site is live. No slash at the end.' }, { name: 'google_site_verification', label: 'Google Search Console verification code', hint: 'search.google.com/search-console → Add property → HTML tag. Paste the whole tag or just the code.' }])} />
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save website details" fields={f([{ name: 'site_url', label: 'Website address', placeholder: 'https://www.yourdomain.com', hint: 'Your GoDaddy domain, once the site is live. No slash at the end.' }, { name: 'google_site_verification', label: 'Google Search Console verification code', hint: 'search.google.com/search-console → Add property → HTML tag. Paste the whole tag or just the code.' }])} />
       </Card>
 
-      <Card icon="car" title="GPS trackers" badge={<Badge tone={st.gps_reporting ? 'good' : ''}>{st.gps_reporting ? `${st.gps_reporting} reporting` : 'No device reporting'}</Badge>}>
+      <Card id="gps" icon="car" title="GPS trackers" badge={<Badge tone={st.gps_reporting ? 'good' : ''}>{st.gps_reporting ? `${st.gps_reporting} reporting` : 'No device reporting'}</Badge>}>
         <p className="muted small">Give this address to your GPS provider as the "forward / webhook URL". Keep it private. More GPS options are in the <b>Alerts, backup & GPS</b> tab.</p>
         <Url label="GPS forward address" url={`${base}/api/gps/ingest?token=${st.gps_token}`} />
       </Card>
-    </div>
+    </div></OnlyCard.Provider>
   );
 }
 
