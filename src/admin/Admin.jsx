@@ -20,6 +20,7 @@ import { Team, Pricing, Settings } from './Setup.jsx';
 import ApiDashboard from './ApiDashboard.jsx';
 import { WA_KIND } from './WaAlerts.jsx';
 import { WhatsAppInbox, Tracking } from './Live.jsx';
+import CarProfit from './CarProfit.jsx';
 import Hr, { EmployeeDetail } from './Hr.jsx';
 import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
 
@@ -30,7 +31,7 @@ const NAV = [
   ['Overview', [['', 'Dashboard', 'home', null], ['desk', 'Handover desk', 'key', 'bookings'], ['alerts', 'Alerts', 'bell', null]]],
   ['Sales', [['leads', 'Leads', 'inbox', 'leads'], ['whatsapp', 'WhatsApp', 'chat', 'leads'], ['bookings', 'Bookings', 'calendar', 'bookings'], ['customers', 'Customers', 'users', 'customers']]],
   ['Fleet', [['fleet', 'Vehicles', 'car', 'fleet'], ['locations', 'Locations', 'pin', 'fleet'], ['tracking', 'Live tracking', 'pin', 'fleet'], ['maintenance', 'Maintenance', 'wrench', 'maintenance'], ['documents', 'Documents', 'file', 'documents']]],
-  ['Money', [['payments', 'Payments', 'wallet', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans']]],
+  ['Money', [['payments', 'Payments', 'wallet', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans'], ['car-profit', 'Car profit', 'trend', 'analytics']]],
   ['Growth', [['marketing', 'Marketing', 'megaphone', 'marketing'], ['analytics', 'Analytics', 'chart', 'analytics']]],
   ['People', [['me', 'My attendance', 'clock', null], ['hr', 'HR & Payroll', 'id', 'hr']]],
   ['Workspace', [['tasks', 'Tasks', 'tasks', null], ['team', 'Team & Roles', 'shield', 'team'], ['pricing', 'Pricing', 'tag', 'pricing'], ['api', 'API Dashboard', 'plug', 'settings'], ['settings', 'Admin Settings', 'settings', 'settings']]],
@@ -141,6 +142,7 @@ function Shell({ user, onSignOut }) {
               <Route path="payments" element={guard('payments', <Payments />)} />
               <Route path="expenses" element={guard('expenses', <Expenses />)} />
               <Route path="loans" element={guard('loans', <Loans />)} />
+              <Route path="car-profit" element={guard('analytics', <CarProfit />)} />
               <Route path="marketing" element={guard('marketing', <Marketing />)} />
               <Route path="analytics" element={guard('analytics', <Analytics />)} />
               <Route path="tasks" element={<Tasks />} />

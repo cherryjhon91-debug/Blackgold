@@ -7,6 +7,7 @@ import DamageMap from '../components/DamageMap.jsx';
 import { Badge, Empty, FormModal, KV, Loading, Search, Stat, Table, Tabs, act, confirmBox, toast, ExportButton } from '../components/ui.jsx';
 import { post, put, del, fileUrl, uploadFile, useData } from '../lib/api.js';
 import { inr, inrShort, num, fmtDate, fmtDateTime, daysUntil, cap, CATEGORIES , ANGLES } from '../lib/format.js';
+import { CarMoney } from './CarProfit.jsx';
 import { vehicleFields, docFields, maintFields, loanFields } from './forms.js';
 
 export const ExpiryBadge = ({ date }) => {
@@ -217,7 +218,7 @@ export function VehicleDetail() {
   const { can, reloadAlerts } = useAdmin();
   const nav = useNavigate();
   const { data: v, reload, error } = useData(`/vehicles/${id}`);
-  const [tab, setTab] = useState('overview'); const [modal, setModal] = useState(null);
+  const [sp] = useSearchParams(); const [tab, setTab] = useState(sp.get('tab') === 'money' && can('analytics.view') ? 'money' : 'overview'); const [modal, setModal] = useState(null);
   if (error) return <Empty icon="car" title="Vehicle not found" />;
   if (!v) return <Loading />;
   const edit = can('fleet.edit');
@@ -242,7 +243,7 @@ export function VehicleDetail() {
         <Stat icon="gauge" label="Odometer" value={`${num(v.odometer)} km`} sub={kmLeft <= 0 ? 'Service overdue' : `${num(kmLeft)} km to next service`} tone={kmLeft <= 500 ? 'warn' : ''} />
         <Stat icon="shield" label="Insurance" value={latestDoc('Insurance') ? fmtDate(latestDoc('Insurance').expiry_date) : 'Not added'} sub={latestDoc('Insurance') ? `${daysUntil(latestDoc('Insurance').expiry_date)} days left` : 'Add the policy'} tone={!latestDoc('Insurance') || daysUntil(latestDoc('Insurance').expiry_date) <= 30 ? 'warn' : ''} />
       </div>
-      <Tabs tabs={[['overview', 'Overview'], ['docs', `Documents (${v.docs.length})`], ['maint', `Maintenance (${v.maintenance.length})`], ...(can('loans.view') ? [['loans', `Loan (${v.loans.length})`]] : []), ['damages', `Damage (${openDamages.length})`], ['bookings', `Bookings (${v.bookings.length})`]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['overview', 'Overview'], ...(can('analytics.view') ? [['money', 'Income & expenses']] : []), ['docs', `Documents (${v.docs.length})`], ['maint', `Maintenance (${v.maintenance.length})`], ...(can('loans.view') ? [['loans', `Loan (${v.loans.length})`]] : []), ['damages', `Damage (${openDamages.length})`], ['bookings', `Bookings (${v.bookings.length})`]]} value={tab} onChange={setTab} />
       <div style={{ marginTop: 18 }}>
         {tab === 'overview' && (
           <div className="grid cols-side" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.4fr)' }}>
@@ -257,6 +258,7 @@ export function VehicleDetail() {
               ['Chassis no.', v.chassis_no], ['Engine no.', v.engine_no], ['FASTag', v.fastag_id], ['GPS device', v.gps_id], ['Location', v.location]]} /></div>
           </div>
         )}
+        {tab === 'money' && <CarMoney vehicle={v} onChange={reload} />}
         {tab === 'docs' && (
           <div className="card">
             <div className="card-head"><h3>Papers</h3>{can('documents.edit') && <button className="btn sm primary" onClick={() => setModal({ kind: 'doc' })}><Icon name="plus" size={14} />Add / renew</button>}</div>

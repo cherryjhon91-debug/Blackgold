@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ROOT, UPLOADS, forgetCols, all, get, run, insert, update, tx, now, localDate, setting, setSetting, phone10, MODULES } from './db.js';
 import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit } from './auth.js';
 import { mountHr, workDetails } from './hr.js';
+import { mountCarMoney } from './car-money.js';
 import { mountAds, ADS_KEYS, ADS_SECRETS, ADS_SHAPE } from './ads.js';
 import { bookingRows, bookingRow, busyVehicleIds, alerts, dashboard, analytics, campaignStats } from './logic.js';
 import { rentalDays, quote, pickTier, tierRate } from '../shared/pricing.js';
@@ -395,6 +396,7 @@ function createBooking({ customer_id, vehicle, start_at, end_at, open_ended = 0,
 /* ───────── Staff: overview ───────── */
 app.get('/api/dashboard', staff(), h((req) => dashboard(req.staff)));
 app.get('/api/alerts', staff(), h((req) => alerts(req.staff)));
+mountCarMoney(app);
 app.get('/api/analytics', staff('analytics.view'), h((req) => analytics(Math.min(24, Math.max(1, int(req.query.months) || 6)))));
 app.get('/api/staff-lite', staff(), h(() => all('SELECT u.id, u.name, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id WHERE u.active=1 ORDER BY u.name')));
 app.get('/api/meta', staff(), h(() => ({ tiers: tiers(), company: companyInfo(), modules: MODULES })));
@@ -528,7 +530,7 @@ app.get('/api/vehicles/:id', staff('fleet.view'), h((req) => {
     maintenance: all('SELECT * FROM maintenance WHERE vehicle_id=? ORDER BY COALESCE(done_date,scheduled_date) DESC', v.id),
     damages: all('SELECT d.*, b.code FROM damages d LEFT JOIN bookings b ON b.id=d.booking_id WHERE d.vehicle_id=? ORDER BY d.id DESC', v.id),
     bookings: bookingRows('WHERE b.vehicle_id=? ORDER BY b.id DESC LIMIT 50', v.id),
-    revenue: get(`SELECT COALESCE(SUM(p.amount),0) v FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.vehicle_id=? AND p.type='rental'`, v.id).v,
+    revenue: get(`SELECT COALESCE(SUM(CASE WHEN p.type='refund' THEN -p.amount ELSE p.amount END),0) v FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.vehicle_id=? AND p.type IN('rental','refund')`, v.id).v,
     expenses: get('SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE vehicle_id=?', v.id).v };
 }));
 app.post('/api/vehicles', staff('fleet.edit'), h((req) => {
