@@ -1,5 +1,6 @@
 import { all, get, localDate, addDays } from './db.js';
 import { brokenConnections } from './connections.js';
+import { openWaAlerts } from './wa-alerts.js';
 import { hasPerm } from './auth.js';
 import { upcomingHappyDays } from './happy.js';
 import { rentalDays, DAY } from '../shared/pricing.js';
@@ -48,11 +49,12 @@ export function decorate(b, nowIso = new Date().toISOString()) {
 }
 
 // A vehicle is busy for a period when a confirmed or running booking overlaps it.
+// A car that is late is still with the customer: it is kept free of new bookings for the next 24 hours, until it is really back.
 export function busyVehicleIds(start, end, exceptBookingId = 0) {
   return new Set(all(
     `SELECT vehicle_id FROM bookings WHERE status IN('confirmed','active') AND id!=? AND start_at<?
      AND (CASE WHEN open_ended=1 AND status='active' THEN '9999' WHEN status='active' AND end_at<? THEN ? ELSE end_at END)>?`,
-    exceptBookingId, end, new Date().toISOString(), new Date().toISOString(), start,
+    exceptBookingId, end, new Date().toISOString(), new Date(Date.now() + DAY).toISOString(), start,
   ).map((r) => r.vehicle_id));
 }
 
@@ -118,6 +120,9 @@ export function alerts(staff) {
   const fu = get(`SELECT COUNT(*) n FROM leads WHERE status NOT IN('converted','lost') AND follow_up_at IS NOT NULL AND follow_up_at<=?`, new Date().toISOString()).n;
   if (fu) push('leads', 'warning', 'lead', `${fu} lead follow-up${fu === 1 ? '' : 's'} due`, 'Scheduled follow-ups have reached their time', '/admin/leads', 0);
 
+  const waTitle = { booking: 'WhatsApp booking', request: 'Wants a car', change: 'Change or cancel request', trouble: 'Urgent help needed', agent: 'Wants to talk to the team', message: 'WhatsApp message', failed: 'WhatsApp message not delivered' };
+  for (const a of openWaAlerts()) push(a.kind === 'booking' ? 'bookings' : 'leads', a.kind === 'trouble' ? 'critical' : a.kind === 'message' ? 'info' : 'warning', 'whatsapp', `${waTitle[a.kind]} — ${a.name || '+' + a.chat}`,
+    [a.booking_code, String(a.body || '').replace(/\s+/g, ' ').slice(0, 120), a.detail].filter(Boolean).join(' · '), a.kind === 'booking' ? `/admin/bookings/${a.booking_id}` : `/admin/whatsapp?chat=${a.chat}`, 0);
   for (const c of brokenConnections()) push('settings', 'critical', 'connection', `${c.name} is not working`, c.message, '/admin/api', 0);
 
   const lv = get(`SELECT COUNT(*) n FROM leaves WHERE status='pending'`).n;

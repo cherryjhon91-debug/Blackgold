@@ -18,7 +18,7 @@ export function Team() {
   if (!users || !roles || !work) return <Loading />;
   const edit = can('team.edit');
   const roleOptions = roles.map((r) => ({ value: r.id, label: r.name }));
-  const userFields = (isNew) => [{ name: 'name', label: 'Full name', required: true }, { name: 'phone', label: 'Mobile number', type: 'tel' }, { name: 'email', label: 'Email (used to sign in)', type: 'email', required: true },
+  const userFields = (isNew) => [{ name: 'name', label: 'Full name', required: true }, { name: 'phone', label: 'Mobile number', type: 'tel', hint: 'They can sign in with this or the email' }, { name: 'email', label: 'Email', type: 'email', required: true, hint: 'Also used to sign in' },
     { name: 'role_id', label: 'Role', type: 'select', options: roleOptions, required: true }, { name: 'password', label: isNew ? 'Password' : 'New password (leave blank to keep)', type: 'password', required: isNew, hint: 'At least 8 characters', autoComplete: 'new-password' },
     ...(isNew ? [] : [{ name: 'active', label: 'Can sign in', type: 'checkbox' }]),
     { name: 'joined_on', label: 'Joining date', type: 'date' }, { name: 'emergency_phone', label: 'Emergency contact number', type: 'tel' },
@@ -39,7 +39,7 @@ export function Team() {
         {tab === 'people' ? (
           <div className="card"><Table rows={users} onRow={edit ? (u) => setModal({ kind: 'user', row: u }) : undefined} columns={[
             { label: 'Person', render: (u) => <span className="row"><span className="avatar">{initials(u.name)}</span><span><b>{u.name}</b>{u.id === user.id && <span className="dim"> (you)</span>}<div className="small muted">{u.email}</div></span></span> },
-            { label: 'Role', render: (u) => <Badge tone="gold">{u.role}</Badge> }, { label: 'Mobile', render: (u) => u.phone || '—' }, { label: 'Status', render: (u) => <Badge tone={u.active ? 'good' : 'crit'}>{u.active ? 'Active' : 'Disabled'}</Badge> }, { label: 'Added', render: (u) => fmtDate(u.created_at) }]} /></div>
+            { label: 'Role', render: (u) => <Badge tone="gold">{u.role}</Badge> }, { label: 'Mobile', render: (u) => u.phone || <span className="dim">Not added: signs in by email only</span> }, { label: 'Status', render: (u) => <Badge tone={u.active ? 'good' : 'crit'}>{u.active ? 'Active' : 'Disabled'}</Badge> }, { label: 'Added', render: (u) => fmtDate(u.created_at) }]} /></div>
         ) : (
           <div className="grid g2">
             {roles.map((r) => {

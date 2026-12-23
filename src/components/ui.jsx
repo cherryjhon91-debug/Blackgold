@@ -168,7 +168,7 @@ export function Field({ f, value, set }) {
   } else if (f.type === 'textarea') control = <textarea {...common} rows={f.rows || 3} />;
   else if (f.type === 'checkbox') return <label className={'check' + (f.full ? ' full' : '')} style={{ alignSelf: 'end', height: 44 }}><input type="checkbox" checked={!!value} onChange={(e) => set(f.name, e.target.checked ? 1 : 0)} />{f.label}</label>;
   else if (f.type === 'photo') return <div className={'field' + (f.full ? ' full' : '')}><label>{f.label}</label><div style={{ maxWidth: 150 }}><PhotoInput label="Upload" value={value} onChange={(id) => set(f.name, id)} visibility={f.visibility} /></div></div>;
-  else control = <input {...common} type={f.type || 'text'} min={f.min} max={f.max} step={f.step} inputMode={f.type === 'number' ? 'decimal' : undefined} autoComplete={f.autoComplete || 'off'} />;
+  else control = <input {...common} type={f.type || 'text'} min={f.min} max={f.max} step={f.step} inputMode={f.inputMode || (f.type === 'number' ? 'decimal' : undefined)} autoCapitalize={f.inputMode === 'email' ? 'none' : undefined} autoComplete={f.autoComplete || 'off'} />;
   return (
     <div className={'field' + (f.full ? ' full' : '')}>
       <label htmlFor={common.id}>{f.label}{f.required && <span className="gold"> *</span>}</label>

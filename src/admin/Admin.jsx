@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Icon, { Logo } from '../components/icons.jsx';
 import { RealCar } from '../components/CarArt.jsx';
@@ -18,6 +18,7 @@ import { Maintenance, Documents, Tasks } from './Ops.jsx';
 import { Marketing, Analytics } from './Growth.jsx';
 import { Team, Pricing, Settings } from './Setup.jsx';
 import ApiDashboard from './ApiDashboard.jsx';
+import { WA_KIND } from './WaAlerts.jsx';
 import { WhatsAppInbox, Tracking } from './Live.jsx';
 import Hr, { EmployeeDetail } from './Hr.jsx';
 import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
@@ -59,7 +60,7 @@ function Login({ onDone }) {
         <div className="stack" style={{ width: '100%', maxWidth: 380 }}>
           <div><div className="mono">Staff console</div><h2 style={{ marginTop: 6 }}>Sign in</h2></div>
           <Form submitLabel="Sign In" onSubmit={async (v) => { const r = await post('/auth/staff/login', v); token.set('staff', r.token); onDone(); }}
-            fields={[{ name: 'email', label: 'Email', type: 'email', required: true, full: true, autoComplete: 'username' }, { name: 'password', label: 'Password', type: 'password', required: true, full: true, autoComplete: 'current-password' }]} />
+            fields={[{ name: 'email', label: 'Email or mobile number', inputMode: 'email', required: true, full: true, autoComplete: 'username' }, { name: 'password', label: 'Password', type: 'password', required: true, full: true, autoComplete: 'current-password' }]} />
           {!STAFF_APP && <Link to="/" className="muted small center">← Back to customer site</Link>}
         </div>
       </div>
@@ -73,15 +74,24 @@ function Shell({ user, onSignOut }) {
   const { data: alerts, reload: reloadAlerts } = useData('/alerts', [pathname.split('/')[2]]);
   const { data: staff } = useData('/staff-lite');
   const { data: meta } = useData('/meta');
-  const [waUnread, setWaUnread] = useState(0);
+  const [waUnread, setWaUnread] = useState(0); const [waOpen, setWaOpen] = useState(0); const waSeen = useRef(null);
   useEffect(() => { setOpen(false); }, [pathname]);
   const can = (perm) => !perm || user.perms.includes('*') || user.perms.includes(perm) || (perm.endsWith('.view') && user.perms.includes(perm.replace('.view', '.edit')));
+  const reloadWa = () => {
+    api('/whatsapp/chats').then((c) => setWaUnread(c.reduce((n, x) => n + x.unread, 0))).catch(() => {});
+    // A new WhatsApp alert also pops up, whichever page is open.
+    api('/whatsapp/alerts').then((rows) => {
+      const top = Math.max(0, ...rows.map((a) => a.id)); const fresh = waSeen.current === null ? [] : rows.filter((a) => a.id > waSeen.current);
+      waSeen.current = Math.max(waSeen.current || 0, top); setWaOpen(rows.length);
+      if (fresh.length) { toast(fresh.length > 1 ? `${fresh.length} new WhatsApp alerts` : `WhatsApp: ${WA_KIND[fresh[0].kind]?.[0] || 'New alert'} from ${fresh[0].name || '+' + fresh[0].chat}`, fresh.some((a) => a.kind === 'trouble') ? 'error' : 'ok'); reloadAlerts(); }
+    }).catch(() => {});
+  };
   useEffect(() => {
     if (!can('leads.view')) return undefined;
-    const tick = () => api('/whatsapp/chats').then((c) => setWaUnread(c.reduce((n, x) => n + x.unread, 0))).catch(() => {});
+    const tick = reloadWa;
     tick(); const t = setInterval(tick, 20000); return () => clearInterval(t);
   }, [pathname]);
-  const ctx = useMemo(() => ({ user, can, alerts: alerts || [], reloadAlerts, staff: staff || [], tiers: meta?.tiers || [], company: meta?.company || {}, modules: meta?.modules || [] }), [user, alerts, staff, meta]);
+  const ctx = useMemo(() => ({ user, can, alerts: alerts || [], reloadAlerts, reloadWa, waOpen, staff: staff || [], tiers: meta?.tiers || [], company: meta?.company || {}, modules: meta?.modules || [] }), [user, alerts, staff, meta, waOpen]);
   const urgent = (alerts || []).filter((a) => a.severity !== 'info').length;
   const guard = (perm, el) => (can(perm + '.view') ? el : <Empty icon="shield" title="No access">Your role does not include this section. Ask the owner if you need it.</Empty>);
   return (
@@ -93,7 +103,7 @@ function Shell({ user, onSignOut }) {
             const shown = items.filter(([, , , perm]) => can(perm && perm + '.view'));
             return shown.length ? (
               <div key={group}><div className="group">{group}</div>
-                {shown.map(([path, label, icon]) => <NavLink key={path} to={'/admin/' + path} end={path === ''}><Icon name={icon} size={17} />{label}{path === 'alerts' && urgent > 0 && <span className="count">{urgent}</span>}{path === 'whatsapp' && waUnread > 0 && <span className="count">{waUnread}</span>}</NavLink>)}
+                {shown.map(([path, label, icon]) => <NavLink key={path} to={'/admin/' + path} end={path === ''}><Icon name={icon} size={17} />{label}{path === 'alerts' && urgent > 0 && <span className="count">{urgent}</span>}{path === 'whatsapp' && (waOpen || waUnread) > 0 && <span className="count">{waOpen || waUnread}</span>}</NavLink>)}
               </div>
             ) : null;
           })}
@@ -155,7 +165,7 @@ export const PageHead = ({ title, sub, children }) => (
   <div className="page-head"><div><h1 style={{ fontSize: 28 }}>{title}</h1>{sub && <p>{sub}</p>}</div><div className="row wrap">{children}</div></div>
 );
 
-const ALERT_ICON = { document: 'file', emi: 'bank', service: 'wrench', maintenance: 'wrench', request: 'calendar', pickup: 'key', return: 'car', overdue: 'alert', due: 'wallet', kyc: 'id', lead: 'inbox', leave: 'calendar', happy: 'gift', connection: 'plug' };
+const ALERT_ICON = { document: 'file', emi: 'bank', service: 'wrench', maintenance: 'wrench', request: 'calendar', pickup: 'key', return: 'car', overdue: 'alert', due: 'wallet', kyc: 'id', lead: 'inbox', leave: 'calendar', happy: 'gift', connection: 'plug', whatsapp: 'chat' };
 export const AlertRow = ({ a }) => (
   <Link to={a.link} className={'alert-row ' + a.severity}>
     <span className="dot"><Icon name={ALERT_ICON[a.type] || 'bell'} size={16} /></span>
@@ -171,7 +181,7 @@ function Alerts() {
   const shown = alerts.filter((a) => !f || a.module === f);
   return (
     <>
-      <PageHead title="Alerts" sub="Everything that needs attention: papers, EMIs, service, returns, payments and leads." />
+      <PageHead title="Alerts" sub="Everything that needs attention: papers, EMIs, service, returns, payments, leads and WhatsApp requests." />
       <div className="row wrap" style={{ marginBottom: 16 }}>
         <button className={'chip' + (!f ? ' active' : '')} onClick={() => setF('')}>All ({alerts.length})</button>
         {groups.map((g) => <button key={g} className={'chip' + (f === g ? ' active' : '')} onClick={() => setF(g)}>{cap(g)} ({alerts.filter((a) => a.module === g).length})</button>)}

@@ -81,7 +81,7 @@ const LIST = `
 
 const FEATURED = new Set([1, 14, 20, 22, 25, 7]);
 const WIPE = ['audit', 'tasks', 'maintenance', 'expenses', 'payments', 'damages', 'inspection_photos', 'inspection_videos', 'inspections', 'booking_charges', 'agreements', 'online_orders', 'bookings', 'lead_events', 'leads', 'campaigns',
-  'loan_payments', 'loans', 'vehicle_docs', 'gps_positions', 'model_photos', 'vehicle_photos', 'vehicles', 'customer_docs', 'customers', 'files', 'wa_messages', 'otps', 'tiers'];
+  'loan_payments', 'loans', 'vehicle_docs', 'gps_positions', 'model_photos', 'vehicle_photos', 'vehicles', 'customer_docs', 'customers', 'files', 'wa_messages', 'wa_alerts', 'otps', 'tiers'];
 
 const keep = path.join(path.dirname(makeBackup()), 'blackgold-before-fleet-import.db');
 if (!fs.existsSync(keep)) fs.copyFileSync(makeBackup(), keep); // the demo data as it was, kept apart from the daily backups

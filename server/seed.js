@@ -41,7 +41,7 @@ function wipe() {
   for (const t of ['happy_days', 'happy_sends', 'digilocker_links', 'digilocker_sessions']) if (get(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`, t)) run(`DELETE FROM ${t}`); // before customers: they point to them
   for (const t of ['hr_profiles', 'attendance', 'leaves', 'hr_holidays', 'hr_sites', 'hr_docs', 'salary_advances', 'payslips', 'audit', 'tasks', 'maintenance', 'expenses', 'payments', 'damages', 'inspection_photos', 'inspection_videos', 'inspections', 'bookings', 'lead_events', 'leads', 'campaigns', 'loan_payments', 'loans', 'vehicle_docs', 'vehicles', 'customer_docs', 'files', 'customers', 'users', 'roles', 'tiers'])
     run(`DELETE FROM ${t}`);
-  for (const t of ['booking_charges', 'agreements', 'wa_messages', 'gps_positions', 'online_orders', 'otps', 'model_photos', 'vehicle_photos']) run(`DELETE FROM ${t}`);
+  for (const t of ['booking_charges', 'agreements', 'wa_messages', 'wa_alerts', 'gps_positions', 'online_orders', 'otps', 'model_photos', 'vehicle_photos']) run(`DELETE FROM ${t}`);
 }
 
 /* ───────── Demo data ───────── */

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
-import { DATA } from './db.js';
+import { DATA, setting } from './db.js';
 
 const AUTH_DIR = path.join(DATA, 'wa-auth');
 const MAX_QR = 6; // stop offering QR codes after ~2 minutes if nobody scans
@@ -123,3 +123,16 @@ export async function sendWhatsApp(to, text) {
   const sent = await sock.sendMessage(jid, { text });
   return sent?.key?.id;
 }
+
+/* ───────── WhatsApp Business API (Meta) ───────── */
+export const waApiReady = () => !!(setting('wa_access_token') && setting('wa_phone_number_id'));
+export async function sendWhatsAppApi(to, text) {
+  const r = await fetch(`https://graph.facebook.com/v21.0/${setting('wa_phone_number_id')}/messages`, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { Authorization: `Bearer ${setting('wa_access_token')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: digits(to).replace(/^(\d{10})$/, '91$1'), type: 'text', text: { body: text } }) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error?.code === 131047 ? 'the customer last wrote more than 24 hours ago, and WhatsApp then allows only approved template messages' : data.error?.message || 'WhatsApp API ' + r.status);
+  return data.messages?.[0]?.id;
+}
+export const canSendWhatsApp = () => state.status === 'connected' || waApiReady();
+// The linked phone when there is one, otherwise the official API.
+export const sendWhatsAppAny = (to, text) => (state.status !== 'connected' && waApiReady() ? sendWhatsAppApi(to, text) : sendWhatsApp(to, text));

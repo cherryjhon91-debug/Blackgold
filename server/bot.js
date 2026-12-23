@@ -7,6 +7,7 @@
 // the assistant stays quiet in that chat for 12 hours.
 import { all, get, run, insert, tx, now, setting, phone10 } from './db.js';
 import { busyVehicleIds } from './logic.js';
+import { TRIGGER, SMALL_TALK, AGENT, TROUBLE, CHANGE } from './wa-alerts.js';
 import { quote, rentalDays } from '../shared/pricing.js';
 
 run(`CREATE TABLE IF NOT EXISTS wa_bot(phone TEXT PRIMARY KEY, step TEXT, data TEXT, paused_until TEXT, updated_at TEXT)`);
@@ -22,8 +23,6 @@ const ist = (d = new Date()) => new Date(new Date(d).getTime() + IST); // read w
 const fromIst = (y, m, d, h = 0, mi = 0) => new Date(Date.UTC(y, m - 1, d, h, mi) - IST);
 const fmtWhen = (iso) => { const d = ist(iso); const h = d.getUTCHours(); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].replace(/^./, (c) => c.toUpperCase())} ${d.getUTCFullYear()}, ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
 
-const TRIGGER = /\b(book|booking|rent|rental|rentals|hire|car|cars|price|prices|rate|rates|tariff|available|availability|self[\s-]?drive|vehicle|innova|crysta|fortuner|creta|swift|thar|ertiga|baleno|seltos|venue|brezza|carens|xuv)\b/i;
-const SMALL_TALK = /^\s*(ok|okay|k|thanks|thank you|thankyou|tq|ty|fine|good|great|done|👍|🙏|\[.*\])\s*[.!]*\s*$/i;
 
 /* ───────── reading what the customer typed ───────── */
 function parseDate(text) {
@@ -64,7 +63,7 @@ function parseDays(text) {
 const choice = (text, max) => { const x = text.match(/\d{1,2}/); const n = x ? +x[0] : 0; return n >= 1 && n <= max ? n : 0; };
 
 /* ───────── the conversation ───────── */
-export function makeBot({ publicFleet, createBooking, tiers, companyInfo }) {
+export function makeBot({ publicFleet, createBooking, tiers, companyInfo, onBooked = () => {} }) {
   const load = (key) => { const r = get('SELECT * FROM wa_bot WHERE phone=?', key); return r ? { ...r, data: JSON.parse(r.data || '{}') } : null; };
   const save = (key, step, data) => run(`INSERT INTO wa_bot(phone,step,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET step=excluded.step, data=excluded.data, updated_at=excluded.updated_at`, key, step, JSON.stringify(data || {}), now());
   const co = () => companyInfo();
@@ -103,9 +102,10 @@ export function makeBot({ publicFleet, createBooking, tiers, companyInfo }) {
     const active = s && s.step && s.step !== 'idle';
     const cust = get('SELECT * FROM customers WHERE phone=?', phone);
 
-    if (/^\s*(agent|human|staff|person|call me|talk|stop|help|support)\b/.test(low)) {
+    const forTeam = TROUBLE.test(low) || (!active && CHANGE.test(low)); // not something the assistant can do: hand it over
+    if (forTeam || AGENT.test(low)) {
       run(`INSERT INTO wa_bot(phone,step,data,paused_until,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(phone) DO UPDATE SET step='idle', data='{}', paused_until=excluded.paused_until, updated_at=excluded.updated_at`, key, 'idle', '{}', new Date(Date.now() + PAUSE_HOURS * 3600000).toISOString(), now());
-      return [`Sure — our team will reply to you here shortly. 🙏${co().phone ? `\nYou can also call us on ${co().phone}.` : ''}`];
+      return [`${forTeam ? 'I have passed this to our team. They' : 'Sure — our team'} will reply to you here shortly. 🙏${co().phone ? `\nYou can also call us on ${co().phone}.` : ''}`];
     }
     if (/^\s*(menu|restart|start|new|book|booking|hi|hello|hey|hii+|namaste)\b/.test(low) && (active || /^\s*(menu|restart|start|new|book|booking)\b/.test(low) || setting('wa_bot_mode') === 'all')) return askDate(key, cust?.name || name);
     if (/\b(my booking|status|booking details)\b/.test(low)) {
@@ -113,7 +113,7 @@ export function makeBot({ publicFleet, createBooking, tiers, companyInfo }) {
       return [mine.length ? `Your bookings:\n\n${mine.map((b) => `*${b.code}* · ${b.brand} ${b.model}\n${fmtWhen(b.start_at)} → ${fmtWhen(b.end_at)} (${b.status === 'active' ? 'on trip' : 'confirmed'})`).join('\n\n')}` + END : 'I could not find an upcoming booking on this number.' + END];
     }
     if (!active) {
-      if (SMALL_TALK.test(msg)) return [];
+      if (SMALL_TALK.test(msg) || /^\[.*\]$/.test(msg)) return []; // "ok", or a photo / voice message
       return setting('wa_bot_mode') === 'all' || TRIGGER.test(msg) ? askDate(key, cust?.name || name) : [];
     }
 
@@ -171,14 +171,17 @@ export function makeBot({ publicFleet, createBooking, tiers, companyInfo }) {
         return { v, b: get('SELECT * FROM bookings WHERE id=?', id) };
       });
       if (!done) return ['Sorry, that car was just booked by someone else. 😔', ...askCar(key, d, d.cat)];
-      save(key, 'idle', {});
+      save(key, 'idle', {}); onBooked({ phone: phoneRaw, booking: done.b, vehicle: done.v, name: d.name });
       const { v, b } = done; const site = setting('site_url'); const q = quote(v, tiers(), rentalDays(b.start_at, b.end_at));
       return [`✅ *Booking confirmed!*\n\nBooking no: *${b.code}*\n🚗 ${v.brand} ${v.model}${v.variant ? ' ' + v.variant : ''} (${v.color || ''})\n📅 Pickup: ${fmtWhen(b.start_at)}\n📅 Return: ${fmtWhen(b.end_at)}\n💰 Rent: ${inr(q.rental)}${b.deposit_amount ? ` + refundable deposit ${inr(b.deposit_amount)}` : ''} — pay at pickup\n\n📍 Pickup: ${place(v).address || co().address || v.location || 'our office'}${place(v).map_url ? `\n🗺 ${place(v).map_url}` : ''}${place(v).phone || co().phone ? `\n📞 ${place(v).phone || co().phone}` : ''}\n\nPlease bring your *original driving licence and Aadhaar*.${site ? `\nTo save time, upload them before you come: ${site}/account` : ''}\n\nThank you for choosing ${co().company_name || 'Black Gold'}! 🙏`];
     }
     return [];
   }
 
-  return { handle };
+  // Is the assistant in the middle of its questions with this number, and what does it know so far?
+  const progress = (phoneRaw) => { const s = load(phone10(phoneRaw)); return s && s.step && s.step !== 'idle' && !(s.paused_until > now()) && Date.now() - new Date(s.updated_at) <= SESSION_MS ? s.data : null; };
+
+  return { handle, progress };
 }
 
 // A person from the team is handling this chat: the assistant keeps out of it for a while.

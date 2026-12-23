@@ -12,7 +12,8 @@ import { rentalDays, quote, pickTier, tierRate } from '../shared/pricing.js';
 import { ensureBase } from './seed.js';
 import { mountIntegrations, otpLive, payMode, lastBackup, storeWhatsAppMessage, modelPhotos, COVER_SQL, INTEGRATION_KEYS, bookingCharges, bookingAgreement, saveAgreement } from './integrations.js';
 import { mountConnections } from './connections.js';
-import { initWhatsApp, whatsappStatus, connectWhatsApp, logoutWhatsApp, sendWhatsApp } from './whatsapp.js';
+import { initWhatsApp, whatsappStatus, connectWhatsApp, logoutWhatsApp, sendWhatsAppAny, sendWhatsApp, sendWhatsAppApi, canSendWhatsApp, waApiReady } from './whatsapp.js';
+import { mountWaAlerts, noteMessage, noteProgress, noteBooking, noteFailed, noteReply } from './wa-alerts.js';
 import { makeBot, pauseBot } from './bot.js';
 import { mountHappyDays, happyDays, happyByCustomer } from './happy.js';
 import { mountDigilocker, digilockerLink, digilockerReady, maskedAadhaar, DL_KEYS } from './digilocker.js';
@@ -23,6 +24,7 @@ const THUMBS = path.join(UPLOADS, '.thumbs'); const THUMB_W = [320, 480, 640, 80
 ensureBase();
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 'loopback'); // Caddy runs on this machine: use the visitor's own address, or everyone shares one sign-in limit
 const APP_ORIGINS = ['https://localhost', 'capacitor://localhost', 'http://localhost', ...(process.env.APP_ORIGINS || '').split(',').filter(Boolean)];
 app.use('/api', (req, res, next) => {
   const o = req.headers.origin;
@@ -53,10 +55,16 @@ const PUBLIC_SETTINGS = ['company_name', 'phone', 'phone2', 'website', 'whatsapp
 const companyInfo = () => Object.fromEntries(PUBLIC_SETTINGS.map((k) => [k, setting(k)]));
 
 /* ───────── Auth ───────── */
+// Staff sign in with their email or their mobile number. Both arrive in `email`, so apps already installed keep working.
+const staffByPhone = (p) => all('SELECT * FROM users WHERE active=1 AND phone IS NOT NULL').filter((u) => phone10(u.phone) === p);
 app.post('/api/auth/staff/login', h((req) => {
   limit('s:' + req.ip);
-  const u = get('SELECT * FROM users WHERE lower(email)=lower(?) AND active=1', String(req.body.email || '').trim());
-  if (!u || !checkPassword(req.body.password, u.password_hash)) bad('Wrong email or password', 401);
+  const id = String(req.body.email || '').trim(); const p = phone10(id);
+  const found = id.includes('@') ? all('SELECT * FROM users WHERE lower(email)=lower(?) AND active=1', id) : /^[+\d\s()-]+$/.test(id) && p.length === 10 ? staffByPhone(p) : [];
+  for (const x of found) limit('su:' + x.id, 30);
+  const u = found.find((x) => checkPassword(req.body.password, x.password_hash));
+  if (!u) bad('Wrong email, mobile number or password', 401);
+  if (found.length > 1) bad('This mobile number is on more than one staff account. Please sign in with your email.', 409);
   return { token: sign({ sub: u.id, kind: 'staff' }), user: staffView(u) };
 }));
 app.post('/api/auth/customer/register', h((req) => {
@@ -163,6 +171,11 @@ function publicFleet(start, end) {
 run(`CREATE TABLE IF NOT EXISTS locations(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, address TEXT, phone TEXT, hours TEXT, map_url TEXT, active INTEGER DEFAULT 1, created_at TEXT)`);
 // every place a vehicle is kept is a location, so nothing has to be typed twice
 for (const r of all(`SELECT DISTINCT location FROM vehicles WHERE location IS NOT NULL AND TRIM(location)!=''`)) if (!get('SELECT 1 FROM locations WHERE name=?', r.location)) insert('locations', { name: r.location, address: r.location === setting('city') || r.location === 'Hyderabad' ? setting('address') : '', phone: setting('phone'), created_at: now() });
+// A car can be saved with a new branch name: that branch then shows up in Locations at once, not only after a restart.
+const knownPlace = (name) => { const n = String(name || '').trim(); if (n && !get('SELECT 1 FROM locations WHERE name=?', n)) insert('locations', { name: n, address: n === setting('city') ? setting('address') : '', phone: setting('phone') }); };
+// Where a car stands when it is not with a customer: in the workshop while a job is still open, otherwise free to rent.
+const carIsOut = (id) => !!get(`SELECT 1 FROM bookings WHERE vehicle_id=? AND status='active'`, id);
+const yardStatus = (id) => (get(`SELECT 1 FROM maintenance WHERE vehicle_id=? AND status='in_progress'`, id) ? 'maintenance' : 'available');
 const locationRows = (where = '') => all(`SELECT l.*, (SELECT COUNT(*) FROM vehicles v WHERE v.location=l.name AND v.status!='inactive') vehicles, (SELECT COUNT(*) FROM vehicles v WHERE v.location=l.name AND v.status='available') available FROM locations l ${where} ORDER BY vehicles DESC, l.name`);
 const locationBody = (b) => { const name = String(b.name || '').trim(); if (!name) bad('Give the location a name'); const map_url = String(b.map_url || '').trim(); if (map_url && !/^https?:\/\//.test(map_url)) bad('The Google Maps link must start with https://');
   return { name, address: String(b.address || '').trim(), phone: String(b.phone || '').trim(), hours: String(b.hours || '').trim(), map_url, active: String(b.active ?? '1') === '0' ? 0 : 1 }; };
@@ -230,7 +243,12 @@ export function ingestWhatsApp({ from, name, text, referral, id: extId, jid, at,
   insert('lead_events', { lead_id: lead.id, kind: 'message_in', body: text, ext_id: extId });
   setSetting('wa_last_event', now());
   // the booking assistant answers fresh messages only (not ones that arrive late after a reconnect)
-  if (!noBot && setting('wa_bot') === '1' && (!at || Date.now() - new Date(at) < 180000)) botReply({ from, jid, name, text, via, leadId: lead.id }).catch((e) => console.error('booking assistant', e.message));
+  const assistant = !noBot && setting('wa_bot') === '1' && (!at || Date.now() - new Date(at) < 180000);
+  noteMessage({ from, name: cust?.name || name, text, leadId: lead.id, answering: assistant && !!bot.progress(from) });
+  if (assistant) {
+    botReply({ from, jid, name, text, via, leadId: lead.id }).catch((e) => console.error('booking assistant', e.message));
+    noteProgress(from, bot.progress(from)); // the answer is worked out at once, only the sending takes time
+  }
   return lead.id;
 }
 // The booking assistant's answers go out the same way the customer's message came in.
@@ -240,11 +258,7 @@ async function botReply({ from, jid, name, text, via, leadId }) {
   for (const body of replies) {
     const mark = phone10(from) + '|' + body; botSent.add(mark); setTimeout(() => botSent.delete(mark), 120000);
     let sentId;
-    if (via === 'cloud') {
-      const r = await fetch(`https://graph.facebook.com/v21.0/${setting('wa_phone_number_id')}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${setting('wa_access_token')}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messaging_product: 'whatsapp', to: String(from).replace(/\D/g, ''), type: 'text', text: { body } }) });
-      if (!r.ok) throw new Error('WhatsApp API ' + r.status); sentId = (await r.json().catch(() => ({}))).messages?.[0]?.id;
-    } else sentId = await sendWhatsApp(jid || from, body);
+    sentId = via === 'cloud' ? await sendWhatsAppApi(from, body) : await sendWhatsApp(jid || from, body);
     storeWhatsAppMessage({ id: sentId, from, text: body, fromMe: true });
     insert('lead_events', { lead_id: leadId, kind: 'message_out', body, ext_id: sentId });
     await new Promise((r) => setTimeout(r, 700));
@@ -254,6 +268,7 @@ async function botReply({ from, jid, name, text, via, leadId }) {
 function logWhatsAppReply({ from, text, id: extId }) {
   if (botSent.has(phone10(from) + '|' + text)) return; // the assistant's own message, already logged
   pauseBot(from); // a person answered: the assistant stays out of this chat
+  noteReply(from);
   const lead = get('SELECT id FROM leads WHERE phone=? ORDER BY id DESC', phone10(from));
   if (!lead || (extId && get('SELECT 1 FROM lead_events WHERE ext_id=?', extId))) return;
   const last = get("SELECT body, created_at FROM lead_events WHERE lead_id=? AND kind='message_out' ORDER BY id DESC", lead.id);
@@ -272,8 +287,10 @@ app.post('/api/webhooks/whatsapp', (req, res) => {
       const v = change.value || {};
       for (const m of v.messages || []) {
         const text = m.text?.body || m.button?.text || m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || `[${m.type || 'message'}]`;
+        if (m.type === 'reaction') continue;
         ingestWhatsApp({ via: 'cloud', id: m.id, at: m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : undefined, from: m.from, name: v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name || v.contacts?.[0]?.profile?.name, text, referral: m.referral });
       }
+      for (const st of v.statuses || []) if (st.status === 'failed') noteFailed({ to: st.recipient_id, reason: st.errors?.[0]?.error_data?.details || st.errors?.[0]?.title });
     }
     setSetting('wa_last_event', now());
   } catch (e) { console.error('whatsapp webhook', e); }
@@ -281,7 +298,7 @@ app.post('/api/webhooks/whatsapp', (req, res) => {
 });
 
 /* ───────── WhatsApp link (QR, like WhatsApp Web) ───────── */
-app.get('/api/whatsapp/status', staff(), h((req) => { const s = whatsappStatus(); return hasPerm(req.staff, 'settings.view') ? s : { status: s.status }; }));
+app.get('/api/whatsapp/status', staff(), h((req) => { const s = whatsappStatus(); return hasPerm(req.staff, 'settings.view') ? { ...s, api: waApiReady() } : { status: s.status, api: waApiReady() }; }));
 app.post('/api/whatsapp/connect', staff('settings.edit'), h(() => { connectWhatsApp(); return whatsappStatus(); }));
 app.post('/api/whatsapp/logout', staff('settings.edit'), h(async () => { await logoutWhatsApp(); return whatsappStatus(); }));
 
@@ -413,23 +430,16 @@ app.post('/api/leads/:id/events', staff('leads.edit'), h((req) => {
   insert('lead_events', { lead_id: req.params.id, kind: req.body.kind || 'note', body: req.body.body, user_id: req.staff.id });
   update('leads', req.params.id, { updated_at: now() });
 }));
-// Sends a WhatsApp reply through the Cloud API when it is configured; otherwise the app opens WhatsApp itself.
+// Sends a WhatsApp reply from the linked phone, or through the official API when no phone is linked.
 app.post('/api/leads/:id/whatsapp', staff('leads.edit'), h(async (req) => {
   const l = get('SELECT * FROM leads WHERE id=?', req.params.id); need(req.body, 'text');
   pauseBot(l.phone); // a person is answering this customer
-  if (whatsappStatus().status === 'connected') {
-    const sentId = await sendWhatsApp(l.wa_id || l.phone, req.body.text).catch((e) => bad('WhatsApp could not send the message: ' + e.message, 502));
-    storeWhatsAppMessage({ id: sentId, from: l.wa_id || l.phone, text: req.body.text, fromMe: true });
-    insert('lead_events', { lead_id: l.id, kind: 'message_out', body: req.body.text, user_id: req.staff.id, ext_id: sentId });
-    update('leads', l.id, { updated_at: now() });
-    return;
-  }
-  const token = setting('wa_access_token'), pid = setting('wa_phone_number_id');
-  if (!token || !pid) bad('WhatsApp is not linked yet (Settings → WhatsApp).');
-  const r = await fetch(`https://graph.facebook.com/v21.0/${pid}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messaging_product: 'whatsapp', to: l.wa_id || '91' + l.phone, type: 'text', text: { body: req.body.text } }) });
-  if (!r.ok) bad('WhatsApp did not accept the message: ' + ((await r.json().catch(() => ({}))).error?.message || r.status), 502);
-  insert('lead_events', { lead_id: l.id, kind: 'message_out', body: req.body.text, user_id: req.staff.id });
+  if (!canSendWhatsApp()) bad('WhatsApp is not connected. Link a phone or add the WhatsApp API keys in the API Dashboard.');
+  const to = l.wa_id || l.phone;
+  const sentId = await sendWhatsAppAny(to, req.body.text).catch((e) => bad('WhatsApp could not send the message: ' + e.message, 502));
+  storeWhatsAppMessage({ id: sentId, from: to, text: req.body.text, fromMe: true }); noteReply(to, req.staff.id);
+  insert('lead_events', { lead_id: l.id, kind: 'message_out', body: req.body.text, user_id: req.staff.id, ext_id: sentId });
+  update('leads', l.id, { updated_at: now() });
 }));
 app.post('/api/leads/:id/convert', staff('leads.edit'), h((req) => {
   const l = get('SELECT * FROM leads WHERE id=?', req.params.id); if (!l) bad('Lead not found', 404);
@@ -525,7 +535,9 @@ app.post('/api/vehicles', staff('fleet.edit'), h((req) => {
   need(req.body, 'reg_no', 'brand', 'model', 'daily_rate');
   const reg_no = String(req.body.reg_no).toUpperCase().replace(/\s+/g, '');
   if (get('SELECT 1 FROM vehicles WHERE reg_no=?', reg_no)) bad('This registration number is already in the fleet');
-  return { id: insert('vehicles', { ...req.body, reg_no }) };
+  const body = { ...req.body, reg_no }; if (!['available', 'maintenance', 'inactive'].includes(body.status)) body.status = 'available'; // only a handover makes a car "rented"
+  knownPlace(body.location);
+  return { id: insert('vehicles', body) };
 }));
 app.delete('/api/vehicles/:id', staff('fleet.edit'), h((req) => tx(() => {
   const id = Number(req.params.id);
@@ -536,7 +548,12 @@ app.delete('/api/vehicles/:id', staff('fleet.edit'), h((req) => tx(() => {
 })));
 app.put('/api/vehicles/:id', staff('fleet.edit'), h((req) => {
   const body = { ...req.body }; if (body.reg_no) body.reg_no = String(body.reg_no).toUpperCase().replace(/\s+/g, '');
-  if (body.status === 'available' && get(`SELECT 1 FROM bookings WHERE vehicle_id=? AND status='active'`, req.params.id)) body.status = 'rented';
+  // A car that is with a customer stays "rented" until the return is done; without a trip nobody can call it rented.
+  if (body.status !== undefined) {
+    if (carIsOut(req.params.id)) { if (!['available', 'rented'].includes(body.status)) bad('This car is with a customer. Take the return first, then change its status.'); body.status = 'rented'; }
+    else if (!['available', 'maintenance', 'inactive'].includes(body.status)) delete body.status;
+  }
+  knownPlace(body.location);
   update('vehicles', req.params.id, body);
 }));
 app.put('/api/damages/:id', staff('fleet.edit'), h((req) => { update('damages', req.params.id, { status: req.body.status, cost: req.body.cost, note: req.body.note }); }));
@@ -603,7 +620,7 @@ function finishMaintenance(id, staffId) {
   const v = get('SELECT * FROM vehicles WHERE id=?', m.vehicle_id);
   const patch = {};
   if (m.type === 'service') { patch.last_service_date = done; patch.last_service_km = m.odometer || v.odometer; }
-  if (v.status === 'maintenance') patch.status = get(`SELECT 1 FROM bookings WHERE vehicle_id=? AND status='active'`, v.id) ? 'rented' : 'available';
+  if (v.status === 'maintenance') patch.status = carIsOut(v.id) ? 'rented' : yardStatus(v.id); // another job may still be open
   update('vehicles', v.id, patch);
 }
 app.post('/api/maintenance', staff('maintenance.edit'), h((req) => tx(() => {
@@ -619,7 +636,11 @@ app.put('/api/maintenance/:id', staff('maintenance.edit'), h((req) => tx(() => {
   if (m.status === 'in_progress' && !get(`SELECT 1 FROM bookings WHERE vehicle_id=? AND status='active'`, m.vehicle_id)) update('vehicles', m.vehicle_id, { status: 'maintenance' });
   finishMaintenance(m.id, req.staff.id);
 })));
-app.delete('/api/maintenance/:id', staff('maintenance.edit'), h((req) => { run('DELETE FROM maintenance WHERE id=?', req.params.id); }));
+app.delete('/api/maintenance/:id', staff('maintenance.edit'), h((req) => tx(() => {
+  const m = get('SELECT * FROM maintenance WHERE id=?', req.params.id); if (!m) return;
+  run('DELETE FROM maintenance WHERE id=?', m.id);
+  if (m.status === 'in_progress') run(`UPDATE vehicles SET status=? WHERE id=? AND status='maintenance'`, yardStatus(m.vehicle_id), m.vehicle_id); // the car leaves the workshop with its job
+})));
 
 /* ───────── Bookings ───────── */
 // Calendar dates are Indian days (the business runs on IST), whatever clock the server uses.
@@ -707,7 +728,7 @@ app.post('/api/bookings/:id/cancel', staff('bookings.edit'), h((req) => {
   if (!['requested', 'confirmed', 'active'].includes(b?.status)) bad('A finished booking cannot be cancelled');
   tx(() => {
     update('bookings', b.id, { status: 'cancelled', cancelled_reason: req.body.reason || 'Cancelled by staff' });
-    if (b.status === 'active') run(`UPDATE vehicles SET status='available' WHERE id=? AND status='rented'`, b.vehicle_id); // the car is back in the yard
+    if (b.status === 'active') run(`UPDATE vehicles SET status=? WHERE id=? AND status='rented'`, yardStatus(b.vehicle_id), b.vehicle_id); // the car is back in the yard
   });
 }));
 app.post('/api/bookings/:id/restore', staff('bookings.edit'), h((req) => {
@@ -747,7 +768,9 @@ app.post('/api/bookings/:id/handover', staff('bookings.edit'), h((req) => tx(() 
   if (b?.status !== 'confirmed') bad('Only a confirmed booking can be handed over');
   const cust = get('SELECT * FROM customers WHERE id=?', b.customer_id);
   if (cust.kyc_status !== 'verified') bad('KYC is not verified for this customer. Verify licence and Aadhaar first.');
-  if (get(`SELECT 1 FROM bookings WHERE vehicle_id=? AND status='active'`, b.vehicle_id)) bad('This vehicle is still out on another booking');
+  if (carIsOut(b.vehicle_id)) bad('This vehicle is still out on another booking');
+  const vs = get('SELECT status FROM vehicles WHERE id=?', b.vehicle_id).status;
+  if (['maintenance', 'inactive'].includes(vs)) bad(vs === 'maintenance' ? 'This vehicle is in the workshop. Finish the job or give the customer another vehicle (Edit terms).' : 'This vehicle is inactive. Give the customer another vehicle (Edit terms).');
   need(req.body, 'odometer');
   const at = req.body.at || now();
   if (req.body.agreement?.signature) saveAgreement(b, req.body.agreement, req.staff.id);
@@ -787,7 +810,7 @@ app.post('/api/bookings/:id/return', staff('bookings.edit'), h((req) => tx(() =>
     discount_pct: b.list_rate ? Math.round((1 - rate / b.list_rate) * 1000) / 10 : 0,
     extra_km_charge: body.extra_km_charge === undefined || body.extra_km_charge === '' ? autoExtra : int(body.extra_km_charge),
     damage_charge: int(body.damage_charge), fuel_charge: int(body.fuel_charge), late_charge: int(body.late_charge), other_charge: int(body.other_charge), other_charge_note: body.other_charge_note, discount_amount: int(body.discount_amount) });
-  update('vehicles', b.vehicle_id, { status: 'available', odometer: end_km });
+  update('vehicles', b.vehicle_id, { status: yardStatus(b.vehicle_id), odometer: end_km });
   // Settlement: optionally take the balance out of the deposit, collect the rest, refund what is left.
   let d = bookingRow(b.id); const s = body.settlement || {};
   if (s.adjust_deposit && d.balance > 0 && d.deposit_held > 0) recordPayment(b, req.staff.id, { type: 'rental', amount: Math.min(d.balance, d.deposit_held), mode: 'deposit_adjust', paid_at: at, note: 'Adjusted from deposit' });
@@ -853,24 +876,40 @@ app.delete('/api/tasks/:id', staff('tasks.edit'), h((req) => { run('DELETE FROM 
 
 /* ───────── Team, roles, pricing, settings ───────── */
 app.get('/api/users', staff('team.view'), h(() => all('SELECT u.id,u.name,u.email,u.phone,u.role_id,u.active,u.created_at,u.id_type,u.id_number,u.id_front_file_id,u.id_back_file_id,u.photo_file_id,u.address,u.joined_on,u.emergency_phone, hp.shift_start,hp.shift_end,hp.work_address,hp.work_site_id, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id LEFT JOIN hr_profiles hp ON hp.user_id=u.id ORDER BY u.active DESC, u.name')));
+// The mobile number is a sign-in name too, so it must be complete and belong to one active person only.
+function staffMobile(value, id = 0) {
+  if (!String(value || '').trim()) return null;
+  const d = String(value).replace(/\D/g, '').replace(/^(0091|091|91|0)(?=\d{10}$)/, '');
+  if (d.length !== 10) bad('Enter a 10-digit mobile number');
+  const other = staffByPhone(d).find((u) => u.id !== id);
+  if (other) bad(`${other.name} already uses this mobile number. Each person needs their own to sign in.`);
+  return d;
+}
 app.post('/api/users', staff('team.edit'), h((req) => {
   need(req.body, 'name', 'email', 'password', 'role_id');
   if (String(req.body.password).length < 8) bad('Password must be at least 8 characters');
-  if (get('SELECT 1 FROM users WHERE lower(email)=lower(?)', req.body.email)) bad('This email is already in use');
+  if (get('SELECT 1 FROM users WHERE lower(email)=lower(?)', req.body.email.trim())) bad('This email is already in use');
+  const phone = staffMobile(req.body.phone);
   const saveWork = workDetails(req);
   return tx(() => {
-    const id = insert('users', { name: req.body.name, email: req.body.email.trim(), phone: req.body.phone, role_id: req.body.role_id, password_hash: hashPassword(req.body.password), ...staffProof(req.body) });
+    const id = insert('users', { name: req.body.name, email: req.body.email.trim(), phone, role_id: req.body.role_id, password_hash: hashPassword(req.body.password), ...staffProof(req.body) });
     saveWork(id); return { id };
   });
 }));
 const staffProof = (v) => ({ id_type: v.id_type, id_number: v.id_number, id_front_file_id: v.id_front_file_id, id_back_file_id: v.id_back_file_id, photo_file_id: v.photo_file_id, address: v.address, joined_on: v.joined_on, emergency_phone: v.emergency_phone });
 const ownerRoleId = () => get(`SELECT id FROM roles WHERE name='Owner'`)?.id;
 app.put('/api/users/:id', staff('team.edit'), h((req) => {
-  const { name, email, phone, role_id, active, password } = req.body; const id = Number(req.params.id);
+  const { name, role_id, active, password } = req.body; const id = Number(req.params.id);
   const u = get('SELECT * FROM users WHERE id=?', id); if (!u) bad('User not found', 404);
   const losingOwner = u.role_id === ownerRoleId() && ((role_id && Number(role_id) !== u.role_id) || active === 0 || active === false);
   if (losingOwner && get('SELECT COUNT(*) n FROM users WHERE role_id=? AND active=1', u.role_id).n <= 1) bad('At least one active owner is needed');
   if (password && String(password).length < 8) bad('Password must be at least 8 characters');
+  const email = req.body.email === undefined ? undefined : String(req.body.email || '').trim();
+  if (email === '') bad('Email is needed');
+  if (email && get('SELECT 1 FROM users WHERE lower(email)=lower(?) AND id<>?', email, id)) bad('This email is already in use');
+  // An old number is left alone until someone changes it, or the person is allowed to sign in again.
+  const typed = req.body.phone; const back = !u.active && active !== undefined && active;
+  const phone = (typed !== undefined && String(typed || '') !== String(u.phone || '')) || back ? staffMobile(typed === undefined ? u.phone : typed, id) : undefined;
   const saveWork = workDetails(req, id);
   tx(() => { saveWork(id); update('users', id, { name, email, phone, role_id, active: active === undefined ? undefined : active ? 1 : 0, password_hash: password ? hashPassword(password) : undefined, ...staffProof(req.body) }); });
 }));
@@ -927,16 +966,18 @@ mountIntegrations(app);
 mountHappyDays(app, { storeMessage: storeWhatsAppMessage });
 mountDigilocker(app, { eraseDoc, kycComplete: (id) => !kycMissing(id).length });
 mountHr(app);
+mountWaAlerts(app);
 mountConnections(app, { otpLive, payMode, lastBackup });
 mountAds(app, { publicFleet, locationRows, companyInfo });
 
 /* ───────── WhatsApp booking assistant ───────── */
-const bot = makeBot({ publicFleet, createBooking, tiers, companyInfo });
+const bot = makeBot({ publicFleet, createBooking, tiers, companyInfo, onBooked: noteBooking });
 // The "try it" box in Admin Settings → WhatsApp: the real conversation, but nothing is sent and no booking is saved.
 app.post('/api/whatsapp/bot/test', staff('settings.view'), h((req) => ({ replies: bot.handle(req.body.phone || '9000000099', req.body.name || '', req.body.text || '', { dry: true }) })));
 
 /* ───────── Static app + errors ───────── */
 const dist = path.join(ROOT, 'dist');
+app.use('/apps', express.static(path.join(ROOT, 'apps'), { index: false, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') })); // the Android apps and their QR codes
 if (fs.existsSync(dist)) {
   // Files under /assets have a fingerprint in their name, so they can be kept for a year; the rest for a day (never the service worker).
   app.use(express.static(dist, { index: false, setHeaders: (res, file) => res.setHeader('Cache-Control', file.split(path.sep).includes('assets') ? 'public, max-age=31536000, immutable' : file.endsWith('sw.js') || file.split(path.sep).includes('apps') ? 'no-cache' : 'public, max-age=86400') }));
@@ -950,8 +991,9 @@ if (fs.existsSync(dist)) {
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 app.use((err, _req, res, _next) => {
   const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
-  if (status >= 500) console.error(err);
-  res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server' : err.message });
+  const ours = err instanceof HttpError; // worded for the person at the screen; anything else stays in the log
+  if (status >= 500) console.error(ours ? err.message : err);
+  res.status(status).json({ error: status >= 500 && !ours ? 'Something went wrong on the server' : err.message });
 });
 
 const PORT = process.env.PORT || 4000;

@@ -8,7 +8,8 @@ import { all, get, run, insert, update, now, addDays, localDate, setting, setSet
 import { bad, sign, staff, customer, customerView, hmac, limit, hasPerm } from './auth.js';
 import { bookingRow, COVER_SQL, alerts } from './logic.js';
 export { COVER_SQL };
-import { whatsappStatus, sendWhatsApp } from './whatsapp.js';
+import { whatsappStatus, sendWhatsApp, sendWhatsAppAny, canSendWhatsApp } from './whatsapp.js';
+import { noteReply } from './wa-alerts.js';
 import { pauseBot } from './bot.js';
 
 db.exec(`
@@ -312,10 +313,10 @@ export function mountIntegrations(app) {
   app.post('/api/whatsapp/chats/:chat/send', staff('leads.edit'), h(async (req) => {
     const chat = req.params.chat.replace(/\D/g, ''); const text = String(req.body.text || '').trim();
     if (!text) bad('Type a message');
-    if (whatsappStatus().status !== 'connected') bad('WhatsApp is not linked. Link it in Admin Settings → WhatsApp.');
+    if (!canSendWhatsApp()) bad('WhatsApp is not connected. Link a phone or add the WhatsApp API keys in the API Dashboard.');
     pauseBot(chat); // a person is answering: the booking assistant stays out of this chat
-    const id = await sendWhatsApp(chat, text).catch((e) => bad('WhatsApp could not send the message: ' + e.message, 502));
-    storeWhatsAppMessage({ id, from: chat, text, fromMe: true });
+    const id = await sendWhatsAppAny(chat, text).catch((e) => bad('WhatsApp could not send the message: ' + e.message, 502));
+    storeWhatsAppMessage({ id, from: chat, text, fromMe: true }); noteReply(chat, req.staff.id);
     const lead = leadFor(chat);
     if (lead) { insert('lead_events', { lead_id: lead.id, kind: 'message_out', body: text, user_id: req.staff.id, ext_id: id }); update('leads', lead.id, { updated_at: now() }); }
   }));

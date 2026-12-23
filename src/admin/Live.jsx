@@ -5,7 +5,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAdmin, PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
-import { Badge, Empty, Loading, Search, Stat, act } from '../components/ui.jsx';
+import WaAlerts from './WaAlerts.jsx';
+import { Badge, Empty, Loading, Search, Stat, Tabs, act } from '../components/ui.jsx';
 import { api, post } from '../lib/api.js';
 import { ago, initials, fmtDateTime } from '../lib/format.js';
 
@@ -16,10 +17,10 @@ const clock = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', 
 
 /* ───────── WhatsApp inbox ───────── */
 export function WhatsAppInbox() {
-  const { can } = useAdmin();
+  const { can, reloadWa, waOpen } = useAdmin();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const open = params.get('chat');
+  const open = params.get('chat'); const view = open || params.get('view') === 'chats' ? 'chats' : 'alerts';
   const [status, setStatus] = useState(null);
   const [chats, setChats] = useState(null);
   const [conv, setConv] = useState(null);
@@ -43,19 +44,19 @@ export function WhatsAppInbox() {
     e.preventDefault();
     if (!text.trim() || sending) return;
     setSending(true);
-    if (await act(() => post(`/whatsapp/chats/${open}/send`, { text }))) { setText(''); await loadConv(); loadChats(); }
+    if (await act(() => post(`/whatsapp/chats/${open}/send`, { text }))) { setText(''); await loadConv(); loadChats(); reloadWa?.(); }
     setSending(false);
   };
   const toLead = () => act(async () => { const r = await post(`/whatsapp/chats/${open}/lead`); nav('/admin/leads?open=' + r.id); });
   const list = useMemo(() => (chats || []).filter((c) => !q || `${c.name || ''} ${c.chat} ${c.lead?.name || ''} ${c.customer?.name || ''}`.toLowerCase().includes(q.toLowerCase())), [chats, q]);
   const current = (chats || []).find((c) => c.chat === open);
   const title = (c) => c?.customer?.name || c?.lead?.name || c?.name || (c ? prettyPhone(c.chat) : '');
-  const linked = status?.status === 'connected';
+  const phone = status?.status === 'connected'; const linked = phone || !!status?.api; const unread = (chats || []).reduce((n, c) => n + c.unread, 0);
 
   return (
     <>
-      <PageHead title="WhatsApp" sub="Chats of your linked business number. Read and reply here — every new chat also becomes a lead on its own.">
-        {status && <Badge tone={linked ? 'good' : 'warn'}>{linked ? `Linked · +${status.me?.number || ''}` : status.status === 'disconnected' ? 'Not linked' : 'Connecting…'}</Badge>}
+      <PageHead title="WhatsApp" sub="Bookings, requests and chats from your WhatsApp number. Every new chat also becomes a lead on its own.">
+        {status && <Badge tone={linked ? 'good' : 'warn'}>{phone ? `Linked · +${status.me?.number || ''}` : linked ? 'WhatsApp API connected' : status.status === 'disconnected' ? 'Not linked' : 'Connecting…'}</Badge>}
       </PageHead>
       {status && !linked && (
         <div className="note row between wrap" style={{ marginBottom: 14 }}>
@@ -63,7 +64,10 @@ export function WhatsAppInbox() {
           {status.status === 'disconnected' && <Link className="btn primary sm" to="/admin/settings?tab=whatsapp">Link WhatsApp</Link>}
         </div>
       )}
-      <div className={'wa-box card' + (open ? ' has-open' : '') + (status && !linked ? ' with-note' : '')}>
+      <Tabs tabs={[['alerts', `Alerts${waOpen ? ` (${waOpen})` : ''}`], ['chats', `Chats${unread ? ` (${unread})` : ''}`]]} value={view} onChange={(v) => setParams({ view: v })} />
+      <div style={{ height: 16 }} />
+      {view === 'alerts' && <WaAlerts />}
+      {view === 'chats' && <div className={'wa-box card' + (open ? ' has-open' : '') + (status && !linked ? ' with-note' : '')}>
         <div className="wa-list">
           <div style={{ padding: 12, borderBottom: '1px solid var(--line)' }}><Search value={q} onChange={setQ} placeholder="Search name or number…" style={{ width: '100%' }} /></div>
           <div className="wa-scroll">
@@ -83,7 +87,7 @@ export function WhatsAppInbox() {
           {!open ? <Empty icon="chat" title="Select a chat">Pick a conversation on the left to read and reply.</Empty> : (
             <>
               <div className="wa-head">
-                <button className="iconbtn only-mobile" onClick={() => setParams({})} aria-label="Back to chats"><Icon name="chevL" /></button>
+                <button className="iconbtn only-mobile" onClick={() => setParams({ view: 'chats' })} aria-label="Back to chats"><Icon name="chevL" /></button>
                 <span className="avatar">{initials(title(current || conv).replace(/[^A-Za-z ]/g, '') || 'W')}</span>
                 <div className="grow" style={{ minWidth: 0 }}><b className="ellipsis" style={{ display: 'block' }}>{title(current || conv) || prettyPhone(open)}</b><span className="tiny dim">{prettyPhone(open)}</span></div>
                 {conv?.customer && can('customers.view') && <Link className="btn sm" to={`/admin/customers/${conv.customer.id}`}><Icon name="user" size={14} />Customer</Link>}
@@ -110,7 +114,7 @@ export function WhatsAppInbox() {
             </>
           )}
         </div>
-      </div>
+      </div>}
     </>
   );
 }
