@@ -168,6 +168,19 @@ const Card = ({ id, icon, title, badge, children }) => { const only = useContext
 const Url = ({ label, url }) => <div className="field"><label>{label}</label><div className="row" style={{ gap: 8 }}><input className="input code" readOnly value={url} onFocus={(e) => e.target.select()} aria-label={label} /><button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(url).then(() => toast('Copied'))}>Copy</button></div></div>;
 // Sends only its own boxes, so saving one service can never put back an old value of another.
 const KeyForm = ({ initial, fields, onSubmit, submitLabel }) => <Form key={fields.map((x) => initial[x.name]).join('|')} initial={initial} fields={fields} submitLabel={submitLabel} onSubmit={(v) => onSubmit(Object.fromEntries(fields.map((x) => [x.name, v[x.name] ?? ''])))} />;
+// Sends one real SMS to prove the key and templates, and shows how the latest ones went.
+function TeamSms({ edit }) {
+  const { data: log, reload } = useData('/staff-sms');
+  const [phone, setPhone] = useState(''); const [busy, setBusy] = useState(false);
+  const test = async (kind) => { setBusy(true); try { await post('/staff-sms/test', { kind, phone }); toast('MSG91 accepted it. Check the phone.'); } catch (e) { toast(e.message, 'error'); } setBusy(false); reload(); };
+  return (
+    <>
+      {edit && <div className="field"><label htmlFor="sms-test">Send a test SMS</label><div className="row wrap" style={{ gap: 8 }}><input id="sms-test" className="input" type="tel" style={{ flex: '1 1 180px' }} value={phone} placeholder="Your mobile number" onChange={(e) => setPhone(e.target.value)} />
+        <button type="button" className="btn" disabled={busy || !phone} onClick={() => test('booking')}>New booking</button><button type="button" className="btn" disabled={busy || !phone} onClick={() => test('handover')}>Handover</button></div></div>}
+      {log?.length > 0 && <div><b className="small">Latest SMS to the team</b>{log.map((x) => <div key={x.id} className="row between wrap small" style={{ padding: '6px 0' }}><span>{x.name || 'Former staff'} · {x.kind === 'handover' ? 'Handover' : 'New booking'} <span className="dim">{fmtDateTime(x.created_at)}</span>{x.error && <span className="crit"> · {x.error}</span>}</span><Badge tone={x.status === 'sent' ? 'good' : x.status === 'failed' ? 'crit' : 'warn'}>{x.status === 'sent' ? 'Sent' : x.status === 'failed' ? 'Failed' : 'Sending'}</Badge></div>)}</div>}
+    </>
+  );
+}
 export function ApiKeys({ s, edit, save, only }) {
   const { data: st, reload } = useData('/integrations/status');
   if (!st) return <Loading />;
@@ -183,6 +196,14 @@ export function ApiKeys({ s, edit, save, only }) {
       <Card id="msg91" icon="shield" title="Customer login OTP — MSG91" badge={<Badge tone={st.otp === 'live' ? 'good' : 'warn'}>{st.otp === 'live' ? 'Live' : 'Test mode'}</Badge>}>
         <p className="muted small">{st.otp === 'live' ? 'Customers get a real 6-digit OTP by SMS.' : <>No SMS is sent yet: every customer signs in with the test OTP <b className="mono">{st.test_otp}</b>. Add both values below and real SMS OTPs start at once.</>}</p>
         <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save MSG91" fields={f([{ name: 'msg91_auth_key', label: 'Auth Key', hint: 'MSG91 dashboard → profile menu → Authkey' }, { name: 'msg91_template_id', label: 'OTP Template ID', hint: 'MSG91 → OTP → Templates. The template must be DLT-approved and contain ##OTP##.' }])} />
+      </Card>
+
+      <Card id="staff_sms" icon="bell" title="SMS to the team — MSG91" badge={on(s.msg91_auth_key && s.staff_sms_booking_template && s.staff_sms_handover_template, 'Saved')}>
+        <p className="muted small">New bookings go to Operations and the Manager, handovers to the Manager, on the mobile number in their staff profile. Create both templates in MSG91 (they need DLT approval) with the blanks exactly as shown, then turn the SMS on under Automations in the API Dashboard.</p>
+        <Url label="New booking message" url="New booking: Car ##car##, customer ##name##, pickup ##time##. - Black Gold" />
+        <Url label="Handover message" url="Car ##car## handed over by ##name##. Return ##time##. - Black Gold" />
+        <KeyForm initial={s} onSubmit={saveAll} submitLabel="Save team SMS" fields={f([{ name: 'msg91_auth_key', label: 'Auth Key', hint: 'The same key as for the login OTP' }, { name: 'staff_sms_booking_template', label: 'New booking Template ID' }, { name: 'staff_sms_handover_template', label: 'Handover Template ID', hint: 'MSG91 → SMS → Templates. Use the Template ID from MSG91, not the 19-digit DLT number.' }])} />
+        <TeamSms edit={edit} />
       </Card>
 
       <Card id="razorpay" icon="wallet" title="Online payments — Razorpay" badge={<Badge tone={st.pay === 'live' ? 'good' : 'warn'}>{st.pay === 'live' ? 'Live' : st.pay === 'test' ? 'Test keys' : 'Demo mode'}</Badge>}>

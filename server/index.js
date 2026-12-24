@@ -7,6 +7,8 @@ import { ROOT, UPLOADS, forgetCols, all, get, run, insert, update, tx, now, loca
 import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit } from './auth.js';
 import { mountHr, workDetails } from './hr.js';
 import { mountCarMoney } from './car-money.js';
+import { mountStaffNotices, noteStaff } from './staff-notices.js';
+import { mountStaffSms, SMS_KEYS } from './staff-sms.js';
 import { mountAds, ADS_KEYS, ADS_SECRETS, ADS_SHAPE } from './ads.js';
 import { bookingRows, bookingRow, busyVehicleIds, alerts, dashboard, analytics, campaignStats } from './logic.js';
 import { rentalDays, quote, pickTier, tierRate } from '../shared/pricing.js';
@@ -389,6 +391,7 @@ function createBooking({ customer_id, vehicle, start_at, end_at, open_ended = 0,
   const id = insert('bookings', { customer_id, vehicle_id: vehicle.id, lead_id: lead?.id, status, source, start_at, end_at, open_ended, tier_name: q.tier_name, list_rate: q.list_rate, rate_per_day: q.rate_per_day,
     discount_pct: q.discount_pct, days, deposit_amount: deposit_amount ?? q.deposit, km_per_day: km_per_day ?? q.km_per_day, extra_km_rate: extra_km_rate ?? q.extra_km_rate, notes, created_by, pickup_location: pickup_location || vehicle.location });
   update('bookings', id, { code: 'BG' + String(id).padStart(5, '0') });
+  noteStaff('booking', id, created_by);
   if (lead && status !== 'requested') { update('leads', lead.id, { status: 'converted', customer_id, updated_at: now() }); insert('lead_events', { lead_id: lead.id, kind: 'status', body: 'Converted — booking created', user_id: created_by }); }
   return id;
 }
@@ -397,6 +400,8 @@ function createBooking({ customer_id, vehicle, start_at, end_at, open_ended = 0,
 app.get('/api/dashboard', staff(), h((req) => dashboard(req.staff)));
 app.get('/api/alerts', staff(), h((req) => alerts(req.staff)));
 mountCarMoney(app);
+mountStaffNotices(app);
+mountStaffSms(app);
 app.get('/api/analytics', staff('analytics.view'), h((req) => analytics(Math.min(24, Math.max(1, int(req.query.months) || 6)))));
 app.get('/api/staff-lite', staff(), h(() => all('SELECT u.id, u.name, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id WHERE u.active=1 ORDER BY u.name')));
 app.get('/api/meta', staff(), h(() => ({ tiers: tiers(), company: companyInfo(), modules: MODULES })));
@@ -782,6 +787,7 @@ app.post('/api/bookings/:id/handover', staff('bookings.edit'), h((req) => tx(() 
   update('vehicles', b.vehicle_id, { status: 'rented', odometer: int(req.body.odometer) });
   recordPayment(b, req.staff.id, { type: 'deposit', ...req.body.deposit, paid_at: at });
   recordPayment(b, req.staff.id, { type: 'rental', ...req.body.advance, paid_at: at, note: 'Advance rent' });
+  noteStaff('handover', b.id, req.staff.id);
 })));
 // What the bill would be if the car came back now — used by the return screen.
 app.get('/api/bookings/:id/settlement', staff('bookings.view'), h((req) => {
@@ -938,13 +944,14 @@ app.post('/api/vehicles/bulk-rate', staff('pricing.edit'), h((req) => {
   run(`UPDATE vehicles SET ${sets.map(([k]) => k + '=?').join(',')} WHERE brand=? AND model=? AND COALESCE(variant,'')=COALESCE(?,'')`, ...sets.map(([, v]) => int(v)), brand, model, variant || null);
 }));
 
-const SETTING_KEYS = [...PUBLIC_SETTINGS, 'gstin', 'wa_verify_token', 'wa_app_secret', 'wa_access_token', 'wa_phone_number_id', 'invoice_terms', ...INTEGRATION_KEYS, ...TRACK_KEYS, 'wa_bot', 'wa_bot_mode', 'google_maps_key', 'google_site_verification', 'site_url', ...ADS_KEYS, ...DL_KEYS];
+const SETTING_KEYS = [...PUBLIC_SETTINGS, 'gstin', 'wa_verify_token', 'wa_app_secret', 'wa_access_token', 'wa_phone_number_id', 'invoice_terms', ...INTEGRATION_KEYS, ...TRACK_KEYS, 'wa_bot', 'wa_bot_mode', 'google_maps_key', 'google_site_verification', 'site_url', ...ADS_KEYS, ...DL_KEYS, ...SMS_KEYS];
 // Secret keys never travel back to the browser in full: the admin sees dots and the last 4 characters.
 // Saving a value that still starts with a dot means "unchanged".
 const SECRET_KEYS = new Set(['msg91_auth_key', 'razorpay_key_secret', 'razorpay_webhook_secret', 'wa_app_secret', 'wa_access_token', 'digilocker_client_secret', ...ADS_SECRETS]);
 const mask = (v) => (v ? '••••••••' + String(v).slice(-4) : '');
 // What each ID must look like, so a wrong paste is caught when saving instead of silently not working.
-const KEY_SHAPE = { ...ADS_SHAPE, ga4_id: [/^G-[A-Z0-9]{4,}$/, 'The Google Analytics ID looks like G-XXXXXXXXXX'], google_ads_id: [/^AW-\d{6,}$/, 'The Google Ads ID looks like AW-123456789'], google_ads_label: [/^[\w-]{4,}$/, 'The conversion label is the part after the "/" in AW-123456789/AbCdEfGh'],
+const SMS_ID = [/^(?!\d{19}$)[\w-]{10,}$/, 'Use the Template ID shown in MSG91 (letters and numbers), not the 19-digit DLT number'];
+const KEY_SHAPE = { ...ADS_SHAPE, ...Object.fromEntries(SMS_KEYS.map((k) => [k, SMS_ID])), ga4_id: [/^G-[A-Z0-9]{4,}$/, 'The Google Analytics ID looks like G-XXXXXXXXXX'], google_ads_id: [/^AW-\d{6,}$/, 'The Google Ads ID looks like AW-123456789'], google_ads_label: [/^[\w-]{4,}$/, 'The conversion label is the part after the "/" in AW-123456789/AbCdEfGh'],
   meta_pixel_id: [/^\d{8,}$/, 'The Meta Pixel ID is a number of about 15 digits'], razorpay_key_id: [/^rzp_(test|live)_\w+$/, 'The Razorpay Key ID starts with rzp_test_ or rzp_live_'], site_url: [/^https?:\/\/[^\s/]+$/, 'Website address like https://www.example.com (no slash at the end)'] };
 app.get('/api/settings', staff('settings.view'), h(() => ({ ...Object.fromEntries(SETTING_KEYS.map((k) => [k, SECRET_KEYS.has(k) ? mask(setting(k)) : setting(k)])), wa_last_event: setting('wa_last_event') })));
 app.put('/api/settings', staff('settings.edit'), h((req) => {

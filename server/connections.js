@@ -25,6 +25,7 @@ const SERVICES = [
       if (r.status === 401 || String(r.data.code) === '201' || /auth ?key|unauthori|\bip\b/i.test(r.data.message || '')) bad(`MSG91 refused the Auth Key: ${r.data.message || r.status}`);
       return 'Auth Key accepted. The template is only proven by a real OTP: sign in once as a customer.';
     } },
+  { id: 'staff_sms', name: 'Team SMS (MSG91)', icon: 'bell', group: 'optional', keys: ['msg91_auth_key', 'staff_sms_booking_template', 'staff_sms_handover_template'], does: 'Tells Operations and the Manager about new bookings, and the Manager about handovers, by SMS.', manual: 'Open it and send one test SMS to your own phone.' },
   { id: 'razorpay', name: 'Razorpay payments', icon: 'wallet', group: 'required', keys: ['razorpay_key_id', 'razorpay_key_secret'], does: 'Collects rent and deposits online and adds them to the booking.', off: 'Practice payments only',
     test: () => !setting('razorpay_key_id').startsWith('rzp_live'),
     async check() {
@@ -51,7 +52,7 @@ const SERVICES = [
   { id: 'google_ads', name: 'Google Ads', icon: 'search', group: 'optional', keys: ['google_ads_client_id', 'google_ads_client_secret', 'google_ads_refresh_token', 'google_ads_customer_id'], does: 'Creates and measures Google Search ads.', check: async () => (await testAds('google')).message },
   { id: 'tracking', name: 'Analytics & Meta Pixel', icon: 'chart', group: 'optional', keys: [], any: ['ga4_id', 'google_ads_id', 'meta_pixel_id'], does: 'Shows which ads bring visitors and bookings.', manual: 'Open the customer site, then look at the live view in Google Analytics or Meta Events Manager.' },
 ];
-const KEY_LABEL = { msg91_auth_key: 'Auth Key', msg91_template_id: 'OTP Template ID', razorpay_key_id: 'Key ID', razorpay_key_secret: 'Key Secret', site_url: 'website address', digilocker_client_id: 'Client ID', digilocker_client_secret: 'Client Secret', wa_access_token: 'access token', wa_phone_number_id: 'phone number ID',
+const KEY_LABEL = { msg91_auth_key: 'Auth Key', msg91_template_id: 'OTP Template ID', staff_sms_booking_template: 'new booking Template ID', staff_sms_handover_template: 'handover Template ID', razorpay_key_id: 'Key ID', razorpay_key_secret: 'Key Secret', site_url: 'website address', digilocker_client_id: 'Client ID', digilocker_client_secret: 'Client Secret', wa_access_token: 'access token', wa_phone_number_id: 'phone number ID',
   meta_ads_token: 'access token', meta_ad_account_id: 'ad account ID', meta_page_id: 'Page ID', google_ads_client_id: 'OAuth client ID', google_ads_client_secret: 'OAuth client secret', google_ads_refresh_token: 'Google sign-in', google_ads_customer_id: 'customer ID' };
 
 const missing = (s) => s.keys.filter((k) => !setting(k));
@@ -81,13 +82,13 @@ function view(s) {
     return { ...base, state: on ? 'live' : 'off', label: on ? `${on} reporting` : 'No device reporting', detail: `${fitted} vehicle${fitted === 1 ? '' : 's'} with a GPS device ID` };
   }
   if (s.any) { const n = s.any.filter((k) => setting(k)).length; return { ...base, state: n ? 'saved' : 'off', label: n ? 'Saved' : 'Not added' }; }
-  if (gone.length) { const some = s.keys.some((k) => k !== 'site_url' && setting(k)); return { ...base, state: some ? 'partial' : 'off', label: some ? 'Not finished' : s.off || 'Not added', detail: some ? 'Still needed: ' + gone.map((k) => KEY_LABEL[k]).join(', ') : '' }; }
+  if (gone.length) { const some = s.keys.some((k) => k !== 'site_url' && !(s.id === 'staff_sms' && k === 'msg91_auth_key') && setting(k)); return { ...base, state: some ? 'partial' : 'off', label: some ? 'Not finished' : s.off || 'Not added', detail: some ? 'Still needed: ' + gone.map((k) => KEY_LABEL[k]).join(', ') : '' }; }
   if (last && !last.ok) return { ...base, state: 'error', label: 'Not working' };
   if (s.test?.()) return { ...base, state: 'test', label: 'Test keys' };
   return { ...base, state: last ? 'live' : 'saved', label: last ? 'Working' : s.check ? 'Not tested' : 'Saved' };
 }
 
-const TOGGLES = { bot: 'wa_bot', greetings: 'happy_auto' };
+const TOGGLES = { bot: 'wa_bot', greetings: 'happy_auto', staff_sms: 'staff_sms' };
 function automations({ otpLive, payMode, lastBackup }) {
   const linked = waLinked(); const api = !!(setting('wa_access_token') && setting('wa_phone_number_id'));
   const ads = !!(SERVICES.find((s) => s.id === 'meta_ads') && !missing(SERVICES.find((s) => s.id === 'meta_ads')).length) || !missing(SERVICES.find((s) => s.id === 'google_ads')).length;
@@ -100,6 +101,7 @@ function automations({ otpLive, payMode, lastBackup }) {
     { id: 'greetings', name: 'Birthday and anniversary messages', when: 'On the day, between 9 AM and 9 PM', on: setting('happy_auto') === '1', waiting: linked ? '' : 'WhatsApp (linked phone)', toggle: true, ask: 'Greetings and offers will be sent to customers on WhatsApp by themselves. Turn it on?', link: '/admin/customers?view=happy', last: get('SELECT MAX(created_at) t FROM happy_sends WHERE user_id IS NULL').t },
     { id: 'digest', name: 'Daily alert summary to the owner', when: 'Every day at 9 AM on WhatsApp', on: !!setting('alert_whatsapp_to'), waiting: linked ? '' : 'WhatsApp (linked phone)', link: '/admin/settings?tab=integrations', last: setting('alert_digest_date') || null },
     { id: 'otp', name: 'Login OTP by SMS', when: 'When a customer signs in', on: true, waiting: otpLive() ? '' : 'MSG91' },
+    { id: 'staff_sms', name: 'Booking and handover SMS to the team', when: 'At once: bookings to Operations and Manager, handovers to Manager', on: setting('staff_sms') === '1', waiting: missing(SERVICES.find((s) => s.id === 'staff_sms')).length ? 'Team SMS (MSG91)' : '', toggle: true, ask: 'Every new booking and handover will send an SMS to the team. MSG91 charges for each one. Turn it on?', last: get(`SELECT MAX(created_at) t FROM staff_sms WHERE status='sent'`).t },
     { id: 'payments', name: 'Online payments added to bookings', when: 'As soon as Razorpay confirms', on: true, waiting: !paid ? 'Razorpay' : hook ? '' : 'Razorpay webhook secret', last: setting('razorpay_last_event') || null },
     { id: 'ads', name: 'Ad spend and clicks updated', when: 'Every 4 hours', on: true, waiting: ads ? '' : 'Meta Ads or Google Ads', last: get('SELECT MAX(synced_at) t FROM campaigns').t },
     { id: 'gps', name: 'Car positions updated', when: 'Whenever a tracker reports', on: true, waiting: gps ? '' : 'GPS trackers', last: gps },

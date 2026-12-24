@@ -21,6 +21,7 @@ import ApiDashboard from './ApiDashboard.jsx';
 import { WA_KIND } from './WaAlerts.jsx';
 import { WhatsAppInbox, Tracking } from './Live.jsx';
 import CarProfit from './CarProfit.jsx';
+import StaffNotices from './StaffNotices.jsx';
 import Hr, { EmployeeDetail } from './Hr.jsx';
 import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
 
@@ -97,6 +98,7 @@ function Shell({ user, onSignOut }) {
   const guard = (perm, el) => (can(perm + '.view') ? el : <Empty icon="shield" title="No access">Your role does not include this section. Ask the owner if you need it.</Empty>);
   return (
     <AdminCtx.Provider value={ctx}>
+      <StaffNotices />
       <div className="admin">
         <aside className={'side' + (open ? ' open' : '')}>
           <Link to="/admin"><Logo small /></Link>
