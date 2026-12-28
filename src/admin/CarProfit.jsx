@@ -30,7 +30,7 @@ function usePeriod(start) {
 }
 
 /* Every car side by side */
-const SORTS = { profit: ['Most profit first', (a, b) => b.profit - a.profit], loss: ['Least profit first', (a, b) => a.profit - b.profit], revenue: ['Most revenue first', (a, b) => b.revenue - a.revenue], spent: ['Most spent first', (a, b) => b.spent - a.spent], emi: ['Highest EMI first', (a, b) => b.emi - a.emi], name: ['By name', (a, b) => `${a.brand} ${a.model} ${a.reg_no}`.localeCompare(`${b.brand} ${b.model} ${b.reg_no}`)] };
+const SORTS = { profit: ['Most profit first', (a, b) => b.profit - a.profit], loss: ['Least profit first', (a, b) => a.profit - b.profit], revenue: ['Most Total Business first', (a, b) => b.revenue - a.revenue], spent: ['Most spent first', (a, b) => b.spent - a.spent], emi: ['Highest EMI first', (a, b) => b.emi - a.emi], name: ['By name', (a, b) => `${a.brand} ${a.model} ${a.reg_no}`.localeCompare(`${b.brand} ${b.model} ${b.reg_no}`)] };
 
 export default function CarProfit() {
   const { can } = useAdmin(); const nav = useNavigate();
@@ -45,7 +45,7 @@ export default function CarProfit() {
       <PageHead title="Car profit" sub="What each car earned, what was spent on it, and what is left.">{picker}</PageHead>
       <div className="stack loose">
         <div className="grid g4">
-          <Stat icon="wallet" label="Revenue from cars" value={short(t.revenue)} sub="Rent and charges received" />
+          <Stat icon="wallet" label="Total Business from cars" value={short(t.revenue)} sub="Rent and charges received" />
           <Stat icon="bank" label="EMI paid" value={inrShort(t.emi)} sub="Vehicle loans" />
           <Stat icon="receipt" label="Other car expenses" value={inrShort(t.spent - t.emi)} sub={`Maintenance ${inrShort(t.maintenance)} · Papers ${inrShort(t.papers)}`} />
           <Stat icon="trend" label="Profit from cars" value={short(t.profit)} tone={t.profit < 0 ? 'crit' : 'good'} sub={loss ? `${loss} of ${data.cars.length} cars spent more than they earned` : 'No car spent more than it earned'} />
@@ -55,13 +55,13 @@ export default function CarProfit() {
             <div className="row wrap">
               <Search value={q} onChange={setQ} placeholder="Model or reg no…" style={{ width: 210 }} />
               <select className="input" style={{ width: 180 }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort cars">{Object.entries(SORTS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
-              <ExportButton name="car-profit" rows={rows} cols={[['Reg no', 'reg_no'], ['Car', (c) => `${c.brand} ${c.model}`], ['Location', 'location'], ['Trips', 'trips'], ['Days on rent', 'days'], ['Revenue', 'revenue'], ...COSTS.map(([k, l]) => [l, k]), ['Total spent', 'spent'], ['Profit', 'profit']]} />
+              <ExportButton name="car-profit" rows={rows} cols={[['Reg no', 'reg_no'], ['Car', (c) => `${c.brand} ${c.model}`], ['Location', 'location'], ['Trips', 'trips'], ['Days on rent', 'days'], ['Total Business', 'revenue'], ...COSTS.map(([k, l]) => [l, k]), ['Total spent', 'spent'], ['Profit', 'profit']]} />
             </div>
           </div>
           <Table rows={rows} onRow={can('fleet.view') ? (c) => nav(`/admin/fleet/${c.id}?tab=money`) : undefined} empty={<Empty icon="car" title="No cars match" />} columns={[
             { label: 'Car', render: (c) => <><b>{c.brand} {c.model}</b><div className="small muted">{c.reg_no}</div></>, nowrap: true },
             { label: 'Trips', right: true, render: (c) => <>{c.trips}<div className="small muted">{c.days} days</div></>, nowrap: true },
-            { label: 'Revenue', right: true, render: (c) => amount(c.revenue) },
+            { label: 'Total Business', right: true, render: (c) => amount(c.revenue) },
             ...COSTS.map(([k, l]) => ({ label: l, right: true, render: (c) => amount(c[k]) })),
             { label: 'Total spent', right: true, render: (c) => <b>{money(c.spent)}</b> }, { label: 'Profit', right: true, render: (c) => <Profit v={c.profit} /> }]} />
         </div>
@@ -89,7 +89,7 @@ export function CarMoney({ vehicle, onChange }) {
         </div>
       </div>
       <div className="grid g4">
-        <Stat icon="wallet" label="Revenue" value={money(c.revenue)} sub={`${c.trips} trips · ${c.days} days on rent`} />
+        <Stat icon="wallet" label="Total Business" value={money(c.revenue)} sub={`${c.trips} trips · ${c.days} days on rent`} />
         <Stat icon="bank" label="EMI paid" value={money(c.emi)} sub={d.emi_left.n ? `${d.emi_left.n} EMIs left · ${inr(d.emi_left.amount)}` : 'No EMI pending'} />
         <Stat icon="receipt" label="Other expenses" value={money(c.spent - c.emi)} sub="Maintenance, papers and other" />
         <Stat icon="trend" label="Profit" value={money(c.profit)} tone={c.profit < 0 ? 'crit' : 'good'} sub={`After spending ${inr(c.spent)}`} />
@@ -97,11 +97,11 @@ export function CarMoney({ vehicle, onChange }) {
       {d.emi_before.n > 0 && <p className="small muted">{d.emi_before.n} EMIs ({inr(d.emi_before.amount)}) were marked as already paid when the loan was added. They have no payment date here, so they are not counted above.</p>}
       {d.entries.length > 0 && <div className="grid cols-side" style={{ gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr)' }}>
         <div className="card pad stack"><div><h3>Month by month</h3>{d.months.length > 12 && <p className="small muted">Last 12 months of this period</p>}</div>
-          <BarChart data={recent.map((m) => ({ ...m, label: fmtMonth(m.month) }))} fmt={inrShort} series={[{ key: 'revenue', label: 'Revenue', color: SERIES[0] }, { key: 'spent', label: 'Spent', color: SERIES[1] }]} /></div>
+          <BarChart data={recent.map((m) => ({ ...m, label: fmtMonth(m.month) }))} fmt={inrShort} series={[{ key: 'revenue', label: 'Total Business', color: SERIES[0] }, { key: 'spent', label: 'Spent', color: SERIES[1] }]} /></div>
         <div className="card pad stack"><h3>Where the money went</h3>{costs.length ? <HBars rows={costs} fmt={inrShort} color={SERIES[1]} /> : <Empty icon="receipt" title="Nothing spent in this period" />}</div>
       </div>}
       {d.months.length > 0 && <div className="card"><div className="card-head"><h3>Monthly summary</h3></div>
-        <Table rows={[...d.months].reverse()} columns={[{ label: 'Month', render: (m) => <b>{fmtMonth(m.month)}</b>, nowrap: true }, { label: 'Revenue', right: true, render: (m) => amount(m.revenue) }, ...COSTS.map(([k, l]) => ({ label: l, right: true, render: (m) => amount(m[k]) })), { label: 'Total spent', right: true, render: (m) => money(m.spent) }, { label: 'Profit', right: true, render: (m) => <Profit v={m.profit} /> }]} /></div>}
+        <Table rows={[...d.months].reverse()} columns={[{ label: 'Month', render: (m) => <b>{fmtMonth(m.month)}</b>, nowrap: true }, { label: 'Total Business', right: true, render: (m) => amount(m.revenue) }, ...COSTS.map(([k, l]) => ({ label: l, right: true, render: (m) => amount(m[k]) })), { label: 'Total spent', right: true, render: (m) => money(m.spent) }, { label: 'Profit', right: true, render: (m) => <Profit v={m.profit} /> }]} /></div>}
       <div className="card"><div className="card-head"><h3>All entries</h3>{d.entry_count > d.entries.length && <span className="small muted">Latest {d.entries.length} of {d.entry_count}</span>}</div>
         <Table rows={d.entries} empty={<Empty icon="receipt" title="No income or expenses in this period" />} columns={[
           { label: 'Date', render: (e) => fmtDate(e.date), nowrap: true }, { label: 'Type', render: (e) => <Badge tone={e.type === 'rental' ? 'good' : ''}>{TYPE[e.type] || cap(e.type)}</Badge> },

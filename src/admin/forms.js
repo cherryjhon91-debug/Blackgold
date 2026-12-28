@@ -3,6 +3,18 @@ import { CATEGORIES, DOC_TYPES, EXPENSE_CATEGORIES, PAY_MODES, today } from '../
 const vehicleOptions = (vehicles) => (vehicles || []).map((v) => ({ value: v.id, label: `${v.brand} ${v.model} · ${v.reg_no}` }));
 const vehicleField = (vehicles, required = true) => (vehicles ? [{ name: 'vehicle_id', label: 'Vehicle', type: 'select', options: vehicleOptions(vehicles), required, full: true, placeholder: required ? 'Select a vehicle…' : 'Not linked to a vehicle' }] : []);
 
+// Whose car it is. Used in the vehicle form and in "Own & attached cars".
+export const ownerFields = (required) => {
+  const attached = (v) => v.ownership === 'attached';
+  return [
+    { name: 'ownership', label: 'Own or attached car', type: 'select', options: [{ value: 'own', label: 'Own car' }, { value: 'attached', label: 'Attached car' }], required, placeholder: 'Not marked yet' },
+    { name: 'owner_name', label: 'Owner name', hint: 'Needed for an attached car' }, { name: 'owner_phone', label: 'Owner phone', type: 'tel', inputMode: 'tel' },
+    { name: 'owner_since', label: 'With us since', type: 'date' }, { name: 'owner_address', label: 'Owner address', full: true },
+    { name: 'owner_terms', label: 'Payment to the owner', placeholder: '₹25,000 per month, or 70% of rent', full: true, show: attached },
+    { name: 'owner_notes', label: 'Owner notes', type: 'textarea', full: true },
+  ];
+};
+
 export const vehicleFields = [
   { name: 'reg_no', label: 'Registration number', required: true, placeholder: 'TS09AB1234' }, { name: 'status', label: 'Status', type: 'select', options: ['available', 'maintenance', 'inactive'], default: 'available', required: true },
   { name: 'brand', label: 'Brand', required: true, placeholder: 'Hyundai' }, { name: 'model', label: 'Model', required: true, placeholder: 'Creta' },
@@ -17,15 +29,21 @@ export const vehicleFields = [
   { name: 'last_service_km', label: 'Last service at (km)', type: 'number' }, { name: 'last_service_date', label: 'Last service date', type: 'date' },
   { name: 'purchase_date', label: 'Purchase date', type: 'date' }, { name: 'purchase_price', label: 'Purchase price (₹)', type: 'number' },
   { name: 'chassis_no', label: 'Chassis number' }, { name: 'engine_no', label: 'Engine number' }, { name: 'fastag_id', label: 'FASTag ID' }, { name: 'gps_id', label: 'GPS device ID' },
+  ...ownerFields(),
   { name: 'featured', label: 'Show as Featured on the customer site', type: 'checkbox', full: true },
-  { name: 'description', label: 'Description for customers', type: 'textarea', full: true }, { name: 'image_file_id', label: 'Photo (optional — the illustration is used without one)', type: 'photo', visibility: 'public', full: true },
+  { name: 'description', label: 'Description for customers', type: 'textarea', full: true }, { name: 'image_file_id', label: 'Car photo for customers (optional — do not put papers here)', type: 'photo', visibility: 'public', full: true },
+];
+
+// RC photos inside the vehicle form. They are private and are kept with the car's RC under Documents.
+export const rcFields = [
+  { name: 'rc_front_file_id', label: 'RC: front side', tile: 'Front side', type: 'photo' }, { name: 'rc_back_file_id', label: 'RC: back side', tile: 'Back side', type: 'photo' },
 ];
 
 export const docFields = (vehicles, isNew) => [
   ...vehicleField(vehicles), { name: 'type', label: 'Document', type: 'select', options: DOC_TYPES, required: true, default: 'Insurance' }, { name: 'number', label: 'Policy / certificate number' },
   { name: 'provider', label: 'Insurer / issued by' }, { name: 'amount', label: 'Amount paid (₹)', type: 'number', hint: isNew ? 'Recorded as an expense automatically' : undefined },
   { name: 'issue_date', label: 'Issue date', type: 'date' }, { name: 'expiry_date', label: 'Expiry date', type: 'date', required: true },
-  { name: 'notes', label: 'Notes', full: true }, { name: 'file_id', label: 'Scan / photo of the document', type: 'photo', full: true },
+  { name: 'notes', label: 'Notes', full: true }, { name: 'file_id', label: 'Photo: front side', tile: 'Front side', type: 'photo' }, { name: 'back_file_id', label: 'Photo: back side (if any)', tile: 'Back side', type: 'photo' },
 ];
 
 export const maintFields = (vehicles) => [

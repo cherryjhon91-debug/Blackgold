@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
 import { Badge, Empty, FormModal, KV, Loading, Modal, Stat, Table, act, confirmBox, toast, ExportButton } from '../components/ui.jsx';
 import { HBars, SERIES } from '../components/charts.jsx';
 import { post, put, del, useData } from '../lib/api.js';
-import { inr, inrShort, fmtDate, fmtDateTime, daysUntil, cap, today, PAY_MODES, EXPENSE_CATEGORIES } from '../lib/format.js';
+import { inr, inrShort, fmtDate, daysUntil, cap, today, PAY_MODES, EXPENSE_CATEGORIES } from '../lib/format.js';
 import { expenseFields, loanFields } from './forms.js';
 
 const monthStart = () => today().slice(0, 8) + '01';
@@ -15,38 +14,6 @@ const DateRange = ({ from, to, setFrom, setTo }) => (
     <input className="input" type="date" style={{ width: 160 }} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
   </>
 );
-const PAY_LABEL = { deposit: 'Deposit', rental: 'Rent', deposit_refund: 'Deposit refund', refund: 'Refund' };
-
-export function Payments() {
-  const [from, setFrom] = useState(monthStart()); const [to, setTo] = useState(today()); const [type, setType] = useState('');
-  const { data } = useData(`/payments?from=${from}&to=${to}&type=${type}`);
-  if (!data) return <Loading />;
-  const sum = (f) => data.filter(f).reduce((s, p) => s + p.amount, 0);
-  const rent = sum((p) => p.type === 'rental'); const cashRent = sum((p) => p.type === 'rental' && p.mode !== 'deposit_adjust');
-  const byMode = PAY_MODES.map((m) => ({ label: m.label, value: sum((p) => p.direction === 'in' && p.mode === m.value) })).filter((r) => r.value > 0);
-  return (
-    <>
-      <PageHead title="Payments" sub="Every rupee received or refunded, with mode and transaction ID.">
-        <DateRange {...{ from, to, setFrom, setTo }} />
-        <select className="input" style={{ width: 170 }} value={type} onChange={(e) => setType(e.target.value)} aria-label="Type"><option value="">All types</option>{Object.entries(PAY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        <ExportButton name="payments" rows={data} cols={[['Date', (p) => fmtDateTime(p.paid_at)], ['Booking', 'code'], ['Customer', 'customer_name'], ['For', (p) => PAY_LABEL[p.type] || p.type], ['Direction', (p) => (p.direction === 'out' ? 'Paid out' : 'Received')], ['Amount', 'amount'], ['Mode', 'mode'], ['Transaction ID', 'txn_id'], ['Note', 'note'], ['Entered by', 'user_name']]} />
-      </PageHead>
-      <div className="stack loose">
-        <div className="grid g4">
-          <Stat icon="wallet" label="Rent collected" value={inr(rent)} sub={`${inr(rent - cashRent)} adjusted from deposits`} />
-          <Stat icon="shield" label="Deposits received" value={inr(sum((p) => p.type === 'deposit'))} />
-          <Stat icon="arrow" label="Deposits refunded" value={inr(sum((p) => p.type === 'deposit_refund'))} />
-          <div className="card pad"><div className="small muted" style={{ marginBottom: 6 }}>Money in, by mode</div>{byMode.length ? <HBars rows={byMode} fmt={inrShort} color={SERIES[2]} /> : <span className="dim small">No payments in this period</span>}</div>
-        </div>
-        <div className="card"><Table rows={data} empty={<Empty icon="wallet" title="No payments in this period" />} columns={[
-          { label: 'Date', render: (p) => fmtDateTime(p.paid_at), nowrap: true }, { label: 'Booking', render: (p) => (p.booking_id ? <Link className="gold" to={`/admin/bookings/${p.booking_id}`}>{p.code}</Link> : '—') },
-          { label: 'Customer', render: (p) => p.customer_name || '—' }, { label: 'For', render: (p) => <>{PAY_LABEL[p.type] || cap(p.type)}{p.note && <div className="tiny dim">{p.note}</div>}</> },
-          { label: 'Mode', render: (p) => (p.mode === 'deposit_adjust' ? 'From deposit' : cap(p.mode || '—')) }, { label: 'Transaction ID', render: (p) => <span className="small">{p.txn_id || '—'}</span> }, { label: 'By', render: (p) => p.user_name || '—' },
-          { label: 'Amount', right: true, render: (p) => <b className={p.direction === 'out' ? 'warn' : 'good'}>{p.direction === 'out' ? '− ' : '+ '}{inr(p.amount)}</b> }]} /></div>
-      </div>
-    </>
-  );
-}
 
 export function Expenses() {
   const { can } = useAdmin();

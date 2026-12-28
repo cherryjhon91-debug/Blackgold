@@ -7,6 +7,8 @@ import { ROOT, UPLOADS, forgetCols, all, get, run, insert, update, tx, now, loca
 import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit } from './auth.js';
 import { mountHr, workDetails } from './hr.js';
 import { mountCarMoney } from './car-money.js';
+import { mountRevenue } from './revenue.js';
+import { mountStaffWork } from './staff-work.js';
 import { mountStaffNotices, noteStaff } from './staff-notices.js';
 import { mountStaffSms, SMS_KEYS } from './staff-sms.js';
 import { mountAds, ADS_KEYS, ADS_SECRETS, ADS_SHAPE } from './ads.js';
@@ -400,6 +402,8 @@ function createBooking({ customer_id, vehicle, start_at, end_at, open_ended = 0,
 app.get('/api/dashboard', staff(), h((req) => dashboard(req.staff)));
 app.get('/api/alerts', staff(), h((req) => alerts(req.staff)));
 mountCarMoney(app);
+mountRevenue(app);
+mountStaffWork(app);
 mountStaffNotices(app);
 mountStaffSms(app);
 app.get('/api/analytics', staff('analytics.view'), h((req) => analytics(Math.min(24, Math.max(1, int(req.query.months) || 6)))));
@@ -538,12 +542,20 @@ app.get('/api/vehicles/:id', staff('fleet.view'), h((req) => {
     revenue: get(`SELECT COALESCE(SUM(CASE WHEN p.type='refund' THEN -p.amount ELSE p.amount END),0) v FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.vehicle_id=? AND p.type IN('rental','refund')`, v.id).v,
     expenses: get('SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE vehicle_id=?', v.id).v };
 }));
+// An attached car must say whose it is. `old` is the saved car when only some boxes are sent.
+const checkOwner = (body, old = {}) => {
+  if (body.ownership === undefined && body.owner_name === undefined) return;
+  if (body.ownership && !['own', 'attached'].includes(body.ownership)) bad('Choose own car or attached car');
+  const v = { ...old, ...body };
+  if (v.ownership === 'attached' && !String(v.owner_name || '').trim()) bad('Enter the owner name of the attached car');
+};
+app.post('/api/vehicles/mark-rest-own', staff('fleet.edit'), h(() => { run(`UPDATE vehicles SET ownership='own' WHERE COALESCE(ownership,'')=''`); }));
 app.post('/api/vehicles', staff('fleet.edit'), h((req) => {
   need(req.body, 'reg_no', 'brand', 'model', 'daily_rate');
   const reg_no = String(req.body.reg_no).toUpperCase().replace(/\s+/g, '');
   if (get('SELECT 1 FROM vehicles WHERE reg_no=?', reg_no)) bad('This registration number is already in the fleet');
   const body = { ...req.body, reg_no }; if (!['available', 'maintenance', 'inactive'].includes(body.status)) body.status = 'available'; // only a handover makes a car "rented"
-  knownPlace(body.location);
+  knownPlace(body.location); checkOwner(body);
   return { id: insert('vehicles', body) };
 }));
 app.delete('/api/vehicles/:id', staff('fleet.edit'), h((req) => tx(() => {
@@ -560,7 +572,7 @@ app.put('/api/vehicles/:id', staff('fleet.edit'), h((req) => {
     if (carIsOut(req.params.id)) { if (!['available', 'rented'].includes(body.status)) bad('This car is with a customer. Take the return first, then change its status.'); body.status = 'rented'; }
     else if (!['available', 'maintenance', 'inactive'].includes(body.status)) delete body.status;
   }
-  knownPlace(body.location);
+  knownPlace(body.location); checkOwner(body, get('SELECT ownership, owner_name FROM vehicles WHERE id=?', req.params.id));
   update('vehicles', req.params.id, body);
 }));
 app.put('/api/damages/:id', staff('fleet.edit'), h((req) => { update('damages', req.params.id, { status: req.body.status, cost: req.body.cost, note: req.body.note }); }));

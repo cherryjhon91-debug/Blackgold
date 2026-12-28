@@ -45,6 +45,7 @@ export function BarChart({ data, series, xKey = 'label', height = 250, fmt = (v)
   const max = niceMax(Math.max(1, ...data.flatMap((d) => series.map((s) => d[s.key] || 0))));
   const band = data.length ? (w - pad.l - pad.r) / data.length : 0;
   const bw = Math.max(4, Math.min(22, (band - 14) / series.length - 2));
+  const every = Math.max(1, Math.ceil(44 / (band || 44))); // skip labels that would run into each other
   return (
     <div ref={ref}>
       {w > 0 && (
@@ -60,7 +61,7 @@ export function BarChart({ data, series, xKey = 'label', height = 250, fmt = (v)
                   const x = x0 + k * (bw + 2);
                   return <path key={s.key} d={`M${x} ${y(0)}V${y(0) - h + r}Q${x} ${y(0) - h} ${x + r} ${y(0) - h}H${x + bw - r}Q${x + bw} ${y(0) - h} ${x + bw} ${y(0) - h + r}V${y(0)}Z`} fill={s.color} />;
                 })}
-                <text x={pad.l + band * (i + 0.5)} y={height - 7} textAnchor="middle" fontSize="11" fill={INK}>{d[xKey]}</text>
+                {i % every === 0 && <text x={pad.l + band * (i + 0.5)} y={height - 7} textAnchor="middle" fontSize="11" fill={INK}>{d[xKey]}</text>}
               </g>
             );
           })}

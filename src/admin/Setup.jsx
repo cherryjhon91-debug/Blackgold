@@ -7,7 +7,7 @@ import { api, post, put, del, useData, token, BASE } from '../lib/api.js';
 import { inr, fmtDate, fmtDateTime, ago, cap, initials } from '../lib/format.js';
 import { tierRate } from '../../shared/pricing.js';
 
-const moduleName = (m) => (m === 'hr' ? 'HR & payroll' : cap(m));
+const moduleName = (m) => (m === 'hr' ? 'HR & payroll' : m === 'payments' ? 'Total Business & payments' : cap(m));
 
 export function Team() {
   const { can, modules, user } = useAdmin();

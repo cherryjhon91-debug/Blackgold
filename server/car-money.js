@@ -5,11 +5,11 @@ import { all, get, localDate } from './db.js';
 import { bad, staff } from './auth.js';
 import { DAY } from '../shared/pricing.js';
 
-const h = (fn) => (req, res, next) => { try { res.json(fn(req)); } catch (e) { next(e); } };
+export const h = (fn) => (req, res, next) => { try { res.json(fn(req)); } catch (e) { next(e); } };
 const isDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '') && !Number.isNaN(Date.parse(s));
 
 // Without a date the period is open on that side.
-function period(q) {
+export function period(q) {
   for (const k of ['from', 'to']) if (q[k] && !isDay(q[k])) bad('Choose a valid date');
   const from = q.from || '0000-00-00'; const to = q.to || '9999-12-31';
   if (from > to) bad('The first date must be before the last date');

@@ -67,7 +67,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .badge.info { background: rgba(51, 140, 237, 0.15); color: #6fb0f5; } .badge.gold { background: var(--gold-soft); color: var(--gold); } .badge.plain::before { display: none; }
 .chip { height: 36px; padding: 0 15px; border-radius: 99px; border: 1px solid var(--line2); background: transparent; color: var(--text); font: 500 13.5px var(--body); cursor: pointer; transition: 0.15s; white-space: nowrap; }
 .chip:hover { border-color: var(--gold); } .chip.active { background: var(--gold); border-color: var(--gold); color: #17130a; font-weight: 700; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; } .tab { padding: 11px 15px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 600 14px var(--body); cursor: pointer; white-space: nowrap; margin-bottom: -1px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; } .tab { padding: 11px 15px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 600 14px var(--body); cursor: pointer; white-space: nowrap; margin-bottom: -1px; }
 .tab:hover { color: var(--text); } .tab.active { color: var(--gold); border-color: var(--gold); }
 .empty { padding: 44px 20px; text-align: center; color: var(--dim); } .empty svg { opacity: 0.5; margin-bottom: 8px; }
 .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px 18px; } .kv > div > span { display: block; font-size: 12px; color: var(--dim); margin-bottom: 2px; } .kv > div > b { font-weight: 600; word-break: break-word; }
@@ -188,7 +188,16 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 /* Printable invoice */
 .invoice { background: #fff; color: #111; padding: 34px; border-radius: 12px; font-size: 13.5px; } .invoice h2, .invoice h3 { color: #111; } .invoice table { width: 100%; border-collapse: collapse; } .invoice td, .invoice th { padding: 8px 6px; border-bottom: 1px solid #e3e3e3; text-align: left; } .invoice .right { text-align: right; } .invoice .muted { color: #666; }
-@media print { body { background: #fff; } body * { visibility: hidden; } .invoice, .invoice * { visibility: visible; } .invoice { position: absolute; inset: 0; border-radius: 0; } .overlay { position: static; background: none; backdrop-filter: none; } .modal { max-height: none; border: 0; box-shadow: none; } }
+/* Everything except the paper is taken out of the page (not just made invisible), or it would print as blank pages. */
+@media print {
+  @page { margin: 12mm; }
+  :root { color-scheme: light !important; } html, body { background: #fff !important; } body { overflow: visible !important; }
+  body:has(> .overlay .invoice) > *:not(.overlay), body > .overlay:not(:has(.invoice)) { display: none !important; }
+  .overlay:has(.invoice) { display: block; position: static; padding: 0; background: none; backdrop-filter: none; animation: none; }
+  .overlay:has(.invoice) .modal { display: block; max-width: none; max-height: none; background: none; border: 0; border-radius: 0; box-shadow: none; animation: none; transform: none; }
+  .overlay:has(.invoice) .modal-body { padding: 0; overflow: visible; } .overlay:has(.invoice) .modal-head, .overlay:has(.invoice) .modal-foot { display: none; }
+  .invoice { padding: 0; border-radius: 0; } .invoice > div > .right { flex-shrink: 0; } .invoice tr, .invoice img { break-inside: avoid; }
+}
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ── WhatsApp inbox, live map, gallery, OTP ── */
@@ -478,6 +487,7 @@ button.photo { font: inherit; padding: 0; width: 100%; } button.photo:focus-visi
 .df-day:not(.has) { color: var(--dim); } .df-day.on { background: linear-gradient(180deg, #f3d77a, #b8902a); color: #15120a; font-weight: 800; } .df-day.on i { background: rgba(0, 0, 0, 0.75); color: #f3d77a; }
 .df-side { display: grid; gap: 12px; min-width: 0; } .df-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 420px; } .df-range .field span { font-size: 12px; color: var(--muted, var(--dim)); }
 .df-now { padding: 10px 12px; border-radius: 10px; background: rgba(217, 178, 58, 0.08); border: 1px solid rgba(217, 178, 58, 0.3); font-size: 13.5px; }
+.datefinder.no-cal { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 760px) { .datefinder { grid-template-columns: 1fr; } }
 
 /* Booking assistant test chat */
@@ -710,3 +720,11 @@ html.intro-on .hero-rig .hero-float { animation: none; opacity: 0; }
 /* Phones: columns may shrink, so a wide table scrolls inside its card instead of pushing the whole page sideways */
 @media (max-width: 900px) { .cols-side { grid-template-columns: minmax(0, 1fr) !important; } }
 @media (max-width: 640px) { .g2, .g3, .form-grid { grid-template-columns: minmax(0, 1fr); } .page-head .row { flex-wrap: wrap; } .spin-box { flex-wrap: wrap; } .spin-box > .stack { flex-basis: 100% !important; } }
+
+/* Own cars | Attached cars: always beside each other, also on a phone */
+.own-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; } .own-col { overflow: hidden; border-top: 3px solid var(--gold); } .own-col.attached { border-top-color: #338ced; } .own-count { font-size: 20px; }
+.own-scroll { max-height: 440px; overflow-y: auto; } .own-scroll.short { max-height: 300px; }
+.own-car { padding: 14px 18px; border-bottom: 1px solid var(--line); } .own-car:last-child, .own-mark:last-child { border-bottom: 0; } .own-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; } .own-top a { min-width: 0; overflow-wrap: anywhere; }
+.own-car dl { margin: 8px 0 10px; display: grid; gap: 4px; font-size: 13px; } .own-car dl > div { display: flex; flex-wrap: wrap; gap: 0 8px; } .own-car dt { color: var(--dim); } .own-car dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.own-mark { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+@media (max-width: 640px) { .own-grid { gap: 8px; } .own-col .card-head { padding: 12px; } .own-col .card-head h3 { font-size: 15px; } .own-car { padding: 12px; } }

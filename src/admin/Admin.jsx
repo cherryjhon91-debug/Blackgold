@@ -7,13 +7,14 @@ import { SegBar, Sparkline, SERIES } from '../components/charts.jsx';
 import { api, post, token, useData, STAFF_APP } from '../lib/api.js';
 import AppDownloads from '../components/AppDownloads.jsx';
 import Desk from './Desk.jsx';
+import Ownership, { OwnershipBoard } from './Ownership.jsx';
 import Locations from './Locations.jsx';
 import { inr, inrShort, fmtDateTime, fmtDay, ago, initials, cap } from '../lib/format.js';
 import Leads from './Leads.jsx';
 import { Bookings, BookingDetail } from './Bookings.jsx';
 import { Vehicles, VehicleDetail } from './Fleet.jsx';
 import { Customers, CustomerDetail } from './Customers.jsx';
-import { Payments, Expenses, Loans } from './Money.jsx';
+import { Expenses, Loans } from './Money.jsx';
 import { Maintenance, Documents, Tasks } from './Ops.jsx';
 import { Marketing, Analytics } from './Growth.jsx';
 import { Team, Pricing, Settings } from './Setup.jsx';
@@ -21,6 +22,8 @@ import ApiDashboard from './ApiDashboard.jsx';
 import { WA_KIND } from './WaAlerts.jsx';
 import { WhatsAppInbox, Tracking } from './Live.jsx';
 import CarProfit from './CarProfit.jsx';
+import Revenue from './Revenue.jsx';
+import StaffWork from './StaffWork.jsx';
 import StaffNotices from './StaffNotices.jsx';
 import Hr, { EmployeeDetail } from './Hr.jsx';
 import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
@@ -31,10 +34,10 @@ export const useAdmin = () => useContext(AdminCtx);
 const NAV = [
   ['Overview', [['', 'Dashboard', 'home', null], ['desk', 'Handover desk', 'key', 'bookings'], ['alerts', 'Alerts', 'bell', null]]],
   ['Sales', [['leads', 'Leads', 'inbox', 'leads'], ['whatsapp', 'WhatsApp', 'chat', 'leads'], ['bookings', 'Bookings', 'calendar', 'bookings'], ['customers', 'Customers', 'users', 'customers']]],
-  ['Fleet', [['fleet', 'Vehicles', 'car', 'fleet'], ['locations', 'Locations', 'pin', 'fleet'], ['tracking', 'Live tracking', 'pin', 'fleet'], ['maintenance', 'Maintenance', 'wrench', 'maintenance'], ['documents', 'Documents', 'file', 'documents']]],
-  ['Money', [['payments', 'Payments', 'wallet', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans'], ['car-profit', 'Car profit', 'trend', 'analytics']]],
+  ['Fleet', [['fleet', 'Vehicles', 'car', 'fleet'], ['ownership', 'Own & attached cars', 'key', 'fleet'], ['locations', 'Locations', 'pin', 'fleet'], ['tracking', 'Live tracking', 'pin', 'fleet'], ['maintenance', 'Maintenance', 'wrench', 'maintenance'], ['documents', 'Documents', 'file', 'documents']]],
+  ['Money', [['revenue', 'Total Business', 'wallet', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans'], ['car-profit', 'Car profit', 'trend', 'analytics']]],
   ['Growth', [['marketing', 'Marketing', 'megaphone', 'marketing'], ['analytics', 'Analytics', 'chart', 'analytics']]],
-  ['People', [['me', 'My attendance', 'clock', null], ['hr', 'HR & Payroll', 'id', 'hr']]],
+  ['People', [['me', 'My attendance', 'clock', null], ['work', 'Employee work', 'check', 'work'], ['hr', 'HR & Payroll', 'id', 'hr']]],
   ['Workspace', [['tasks', 'Tasks', 'tasks', null], ['team', 'Team & Roles', 'shield', 'team'], ['pricing', 'Pricing', 'tag', 'pricing'], ['api', 'API Dashboard', 'plug', 'settings'], ['settings', 'Admin Settings', 'settings', 'settings']]],
 ];
 
@@ -137,11 +140,14 @@ function Shell({ user, onSignOut }) {
               <Route path="customers" element={guard('customers', <Customers />)} />
               <Route path="customers/:id" element={guard('customers', <CustomerDetail />)} />
               <Route path="fleet" element={guard('fleet', <Vehicles />)} />
+              <Route path="ownership" element={guard('fleet', <Ownership />)} />
               <Route path="locations" element={guard('fleet', <Locations />)} />
               <Route path="fleet/:id" element={guard('fleet', <VehicleDetail />)} />
               <Route path="maintenance" element={guard('maintenance', <Maintenance />)} />
               <Route path="documents" element={guard('documents', <Documents />)} />
-              <Route path="payments" element={guard('payments', <Payments />)} />
+              <Route path="revenue" element={guard('payments', <Revenue />)} />
+              <Route path="work" element={guard('work', <StaffWork />)} />
+              <Route path="payments" element={<Navigate to="/admin/revenue" replace />} />
               <Route path="expenses" element={guard('expenses', <Expenses />)} />
               <Route path="loans" element={guard('loans', <Loans />)} />
               <Route path="car-profit" element={guard('analytics', <CarProfit />)} />
@@ -218,7 +224,7 @@ function Dashboard() {
       <div className="stack loose">
         <div className="grid g4">
           <Stat icon="car" label="Cars on rent" value={`${d.on_rent} / ${d.fleet_total}`} sub={`${f.available || 0} available · ${f.maintenance || 0} in workshop`} />
-          {money ? <Stat icon="wallet" label="Revenue this month" value={inrShort(d.revenue_month)} sub={`Expenses ${inrShort(d.expenses_month)}`} /> : <Stat icon="calendar" label="Booking requests" value={d.requests} sub="Waiting for confirmation" />}
+          {money ? <Stat icon="wallet" label="Total Business this month" value={inrShort(d.revenue_month)} sub={`Expenses ${inrShort(d.expenses_month)}`} /> : <Stat icon="calendar" label="Booking requests" value={d.requests} sub="Waiting for confirmation" />}
           <Stat icon="inbox" label="Leads this month" value={d.leads_month} sub={`${d.leads_converted_month} converted · ${d.leads_new} new to call`} />
           {money ? <Stat icon="receipt" label="To collect" value={inrShort(d.receivable)} sub={`Deposits held ${inrShort(d.deposits_held)}`} tone={d.receivable > 0 ? 'warn' : ''} /> : <Stat icon="bell" label="Open alerts" value={alerts.length} sub="Across your sections" />}
         </div>
@@ -261,6 +267,7 @@ function Dashboard() {
             )}
           </div>
         </div>
+        {can('fleet.view') && <section className="stack"><div className="row between"><h2 style={{ fontSize: 20 }}>Own & attached cars</h2><Link to="/admin/ownership" className="small gold">All details</Link></div><OwnershipBoard /></section>}
         <AppDownloads all />
       </div>
     </>

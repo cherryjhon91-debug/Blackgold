@@ -1,4 +1,4 @@
-// Calendar used on the Bookings and Customers pages to find old rentals by date.
+// Finds old rentals by date. The Customers page shows it with a month calendar, the Bookings page without.
 // Each day shows how many bookings were running on it. Tap a day to see that day; tap a later day to make a range.
 import { useState } from 'react';
 import Icon from '../components/icons.jsx';
@@ -18,9 +18,9 @@ const PRESETS = [
   ['Last year', () => [`${new Date().getFullYear() - 1}-01-01`, `${new Date().getFullYear() - 1}-12-31`]],
 ];
 
-export default function DateFinder({ from, to, onChange, status = '' }) {
+export default function DateFinder({ from, to, onChange, status = '', calendar = true }) {
   const [month, setMonth] = useState(() => (from || today()).slice(0, 7));
-  const { data: counts } = useData(`/bookings/calendar?month=${month}&status=${status}`);
+  const { data: counts } = useData(calendar ? `/bookings/calendar?month=${month}&status=${status}` : null);
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1); const days = new Date(y, m, 0).getDate(); const lead = (first.getDay() + 6) % 7; // weeks start on Monday
   const move = (n) => { const d = new Date(y, m - 1 + n, 1); setMonth(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); };
@@ -28,8 +28,8 @@ export default function DateFinder({ from, to, onChange, status = '' }) {
   const pick = (d) => { if (from && from === to && d > from) set(from, d); else if (from === d && to === d) set('', ''); else set(d, d); };
   const thisYear = new Date().getFullYear(); const years = Array.from({ length: thisYear - 2017 }, (_, i) => thisYear + 1 - i);
   return (
-    <section className="card datefinder" aria-label="Find bookings by date">
-      <div className="df-cal">
+    <section className={'card datefinder' + (calendar ? '' : ' no-cal')} aria-label="Find bookings by date">
+      {calendar && <div className="df-cal">
         <div className="df-head">
           <button type="button" className="iconbtn" onClick={() => move(-1)} aria-label="Previous month"><Icon name="chevL" /></button>
           <select className="input" value={m} onChange={(e) => setMonth(`${y}-${pad(e.target.value)}`)} aria-label="Month">{MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}</select>
@@ -44,10 +44,10 @@ export default function DateFinder({ from, to, onChange, status = '' }) {
             return <button type="button" key={d} className={'df-day' + (on ? ' on' : '') + (d === today() ? ' today' : '') + (n ? ' has' : '')} onClick={() => pick(d)} aria-pressed={!!on} aria-label={`${fmtDate(d)}: ${n} booking${n === 1 ? '' : 's'}`}>{i + 1}{n > 0 && <i>{n}</i>}</button>;
           })}
         </div>
-      </div>
+      </div>}
       <div className="df-side">
         <b>Find by date</b>
-        <p className="small muted" style={{ margin: 0 }}>The small number on a day is how many bookings were running that day. Tap a day; tap a later day to choose a range. Use the year box to jump back to old bookings.</p>
+        <p className="small muted" style={{ margin: 0 }}>{calendar ? 'The small number on a day is how many bookings were running that day. Tap a day; tap a later day to choose a range. Use the year box to jump back to old bookings.' : 'Shows the bookings that were running on the dates you choose.'}</p>
         <div className="df-range">
           <label className="field"><span>From</span><input className="input" type="date" value={from} max={to || undefined} onChange={(e) => set(e.target.value, to && e.target.value ? to : e.target.value)} /></label>
           <label className="field"><span>To</span><input className="input" type="date" value={to} min={from || undefined} onChange={(e) => set(from || e.target.value, e.target.value)} /></label>

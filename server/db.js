@@ -62,6 +62,11 @@ CREATE INDEX IF NOT EXISTS ix_lead_phone ON leads(phone);
 `);
 
 if (!db.prepare('PRAGMA table_info(lead_events)').all().some((c) => c.name === 'ext_id')) db.exec('ALTER TABLE lead_events ADD COLUMN ext_id TEXT');
+// Papers have a front (file_id) and a back photo; older databases get the back column here.
+if (!db.prepare('PRAGMA table_info(vehicle_docs)').all().some((c) => c.name === 'back_file_id')) db.exec('ALTER TABLE vehicle_docs ADD COLUMN back_file_id INTEGER');
+// Own car of the company, or attached (someone else's car that runs with us) with its owner. Empty = not marked yet.
+{ const have = db.prepare('PRAGMA table_info(vehicles)').all().map((c) => c.name);
+  for (const c of ['ownership', 'owner_name', 'owner_phone', 'owner_address', 'owner_since', 'owner_terms', 'owner_notes']) if (!have.includes(c)) db.exec(`ALTER TABLE vehicles ADD COLUMN ${c} TEXT`); }
 
 const clean = (a) => a.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
 export const all = (sql, ...p) => db.prepare(sql).all(...clean(p));

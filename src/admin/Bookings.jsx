@@ -40,7 +40,7 @@ export function Bookings() {
     <>
       <PageHead title="Bookings" sub="Every rental from request to final settlement.">
         <Search value={q} onChange={setQ} placeholder="Name, mobile, reg no, code…" style={{ width: 260 }} />
-        <button className={'btn' + (cal || dates.from ? ' on' : '')} onClick={() => setCal((c) => !c)} aria-expanded={cal}><Icon name="calendar" size={16} />{dates.from ? (dates.from === dates.to ? fmtDate(dates.from) : `${fmtDate(dates.from)} → ${fmtDate(dates.to)}`) : 'Calendar'}</button>
+        <button className={'btn' + (cal || dates.from ? ' on' : '')} onClick={() => setCal((c) => !c)} aria-expanded={cal}><Icon name="calendar" size={16} />{dates.from ? (dates.from === dates.to ? fmtDate(dates.from) : `${fmtDate(dates.from)} → ${fmtDate(dates.to)}`) : 'Find by date'}</button>
         <ExportButton name="bookings" rows={data || []} cols={[['Booking', 'code'], ['Status', 'status'], ['Customer', 'customer_name'], ['Mobile', 'customer_phone'], ['Vehicle', (b) => `${b.brand} ${b.model}`], ['Reg no', 'reg_no'], ['From', (b) => fmtDateTime(b.actual_start_at || b.start_at)], ['To', (b) => fmtDateTime(b.actual_end_at || b.end_at)],
           ['Days billed', 'bill_days'], ['Rate per day', 'rate_per_day'], ['Plan', 'tier_name'], ['Total', 'total_amount'], ['Paid', 'paid_amount'], ['Balance', 'balance'], ['Deposit held', 'deposit_held'], ['Start km', 'start_km'], ['End km', 'end_km']]} />
         {(can('bookings.edit') || can('payments.edit')) && <button className="btn" onClick={() => setChallan(true)}><Icon name="alert" size={16} />Add challan</button>}
@@ -48,7 +48,7 @@ export function Bookings() {
       </PageHead>
       {challan && <ChallanFinder onClose={() => setChallan(false)} />}
       <Tabs tabs={[['', 'All'], ['requested', 'Requests'], ['confirmed', 'Confirmed'], ['active', 'On trip'], ['completed', 'Completed'], ['cancelled', 'Cancelled']]} value={status} onChange={setStatus} />
-      {cal && <DateFinder from={dates.from} to={dates.to} status={status} onChange={(from, to) => setDates({ from, to })} />}
+      {cal && <DateFinder calendar={false} from={dates.from} to={dates.to} status={status} onChange={(from, to) => setDates({ from, to })} />}
       {data && (q || dates.from) ? <p className="small muted" style={{ margin: '14px 2px 0' }}><b>{data.length}</b> booking{data.length === 1 ? '' : 's'} found{q ? <> for “{q}”</> : null}{dates.from ? <> · {dates.from === dates.to ? fmtDate(dates.from) : `${fmtDate(dates.from)} → ${fmtDate(dates.to)}`}</> : null}{data.length >= 500 ? ' (showing the newest 500 — narrow the dates to see older ones)' : ''}</p> : null}
       <div className="card" style={{ marginTop: 16 }}>
         {!data ? <Loading /> : <Table rows={data} onRow={(b) => nav(`/admin/bookings/${b.id}`)} empty={<Empty icon="calendar" title="No bookings here" />} columns={[

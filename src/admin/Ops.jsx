@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { useAdmin, PageHead, AlertRow } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
 import { Badge, Empty, FormModal, Loading, Stat, Table, Tabs, act, confirmBox, toast } from '../components/ui.jsx';
-import { ExpiryBadge } from './Fleet.jsx';
-import { post, put, del, fileUrl, useData } from '../lib/api.js';
+import { DocLinks, ExpiryBadge } from './Fleet.jsx';
+import { post, put, del, useData } from '../lib/api.js';
 import { inr, inrShort, fmtDate, fmtDay, daysUntil, cap, initials, DOC_TYPES } from '../lib/format.js';
 import { docFields, maintFields } from './forms.js';
 
@@ -76,7 +76,7 @@ export function Documents() {
           { label: 'Vehicle', render: (d) => <Link to={`/admin/fleet/${d.vehicle_id}`}><b>{d.brand} {d.model}</b><div className="small muted">{d.reg_no}</div></Link> }, { label: 'Document', render: (d) => <>{d.type}<div className="small muted">{d.number || ''}</div></> },
           { label: 'Issued by', render: (d) => d.provider || '—' }, { label: 'Expiry', render: (d) => fmtDate(d.expiry_date), nowrap: true }, { label: 'Status', render: (d) => <ExpiryBadge date={d.expiry_date} /> },
           { label: 'Last paid', right: true, render: (d) => (d.amount ? inr(d.amount) : '—') },
-          { label: '', render: (d) => <span className="row">{d.file_id && <a className="btn sm" href={fileUrl(d.file_id)} target="_blank" rel="noreferrer">View</a>}{edit && <button className="btn sm primary" onClick={() => setModal({ vehicle_id: d.vehicle_id, type: d.type, provider: d.provider })}>Renew</button>}</span> }]} /></div>
+          { label: '', render: (d) => <span className="row"><DocLinks d={d} />{edit && <button className="btn sm primary" onClick={() => setModal({ vehicle_id: d.vehicle_id, type: d.type, provider: d.provider })}>Renew</button>}</span> }]} /></div>
       </div>
       {modal && <FormModal title="Add / renew document" fields={docFields(vehicles, true)} initial={modal} onClose={() => setModal(null)} onSubmit={async (v) => { await post('/vehicle-docs', v); refresh('Document saved. Alerts updated.'); }} />}
     </>

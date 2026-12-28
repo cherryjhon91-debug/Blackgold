@@ -10,7 +10,8 @@ import { Badge, Empty, Loading, Tabs } from '../components/ui.jsx';
 import { useData } from '../lib/api.js';
 import { inr, fmtDateTime } from '../lib/format.js';
 
-const byTime = (k) => (a, b) => new Date(a[k]) - new Date(b[k]);
+// Newest on top: the latest booking made, and the latest car handed over.
+const newest = (k) => (a, b) => new Date(b[k] || b.created_at) - new Date(a[k] || a.created_at) || b.id - a.id;
 
 function Job({ b, kind }) {
   const out = kind === 'out';
@@ -46,7 +47,7 @@ export default function Desk() {
   const seeKyc = can('customers.view');
   const { data: kyc } = useData(seeKyc ? '/customers?kyc=submitted' : null);
   const n = (d) => (d ? ` (${d.length})` : '');
-  const list = tab === 'out' ? out && [...out].sort(byTime('start_at')) : tab === 'back' ? back && [...back].sort(byTime('end_at')) : kyc;
+  const list = tab === 'out' ? out && [...out].sort(newest('created_at')) : tab === 'back' ? back && [...back].sort(newest('actual_start_at')) : kyc;
   return (
     <>
       <PageHead title="Handover desk" sub="Check the customer, inspect the car, hand over the keys — and close the trip when it comes back." />

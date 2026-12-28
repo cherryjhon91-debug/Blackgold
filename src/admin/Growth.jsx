@@ -37,7 +37,7 @@ export function Marketing() {
           <Stat icon="megaphone" label="Total ad spend" value={inrShort(t.spend)} sub={`${data.filter((c) => c.status === 'running').length} campaigns running`} />
           <Stat icon="inbox" label="Leads from ads" value={t.leads} sub={`${inr(t.leads ? t.spend / t.leads : 0)} per lead`} />
           <Stat icon="check" label="Converted" value={`${t.converted} (${pct(t.converted, t.leads)}%)`} sub={`${inr(t.converted ? t.spend / t.converted : 0)} per booking`} />
-          <Stat icon="trend" label="Revenue from ad leads" value={inrShort(t.revenue)} sub={t.spend ? `${(t.revenue / t.spend).toFixed(1)}× return on ad spend` : ''} tone="good" />
+          <Stat icon="trend" label="Total Business from ad leads" value={inrShort(t.revenue)} sub={t.spend ? `${(t.revenue / t.spend).toFixed(1)}× return on ad spend` : ''} tone="good" />
         </div>
         {data.length ? (
           <div className="grid g2">
@@ -45,7 +45,7 @@ export function Marketing() {
               <div key={c.id} className="card pad stack">
                 <div className="row between top"><div><div className="mono dim">{PLATFORM_LABEL[c.platform] || c.platform}{c.auto ? ' · run by the app' : ''}</div><h3 style={{ marginTop: 3 }}>{c.name}</h3><span className="small muted">{fmtDate(c.start_date)}{c.end_date ? ' → ' + fmtDate(c.end_date) : ' → running'}{c.run_by_name ? ` · run by ${c.run_by_name}` : ''}</span></div><Badge value={c.status} /></div>
                 <div className="grid g4" style={{ gap: 10 }}>
-                  {[['Spend', inrShort(c.spend)], ['Leads', c.leads], ['Bookings', `${c.converted} · ${pct(c.converted, c.leads)}%`], ['Revenue', inrShort(c.revenue)]].map(([k, v]) => <div key={k}><div className="tiny dim">{k}</div><b className="num">{v}</b></div>)}
+                  {[['Spend', inrShort(c.spend)], ['Leads', c.leads], ['Bookings', `${c.converted} · ${pct(c.converted, c.leads)}%`], ['Total Business', inrShort(c.revenue)]].map(([k, v]) => <div key={k}><div className="tiny dim">{k}</div><b className="num">{v}</b></div>)}
                 </div>
                 {c.auto ? <div className="tiny dim">{c.ext ? <>{(c.impressions || 0).toLocaleString('en-IN')} views · {(c.clicks || 0).toLocaleString('en-IN')} clicks{c.impressions ? ` · ${pct(c.clicks, c.impressions)}% click rate` : ''}{c.clicks ? ` · ${inr(c.spend / c.clicks)} per click` : ''} · daily budget {inr(c.daily_budget)}{c.ext_status ? ` · platform says: ${String(c.ext_status).replace(/_/g, ' ').toLowerCase()}` : ''}{c.synced_at ? ` · updated ${fmtDate(c.synced_at)}` : ''}</> : <>Draft: not sent to {isMeta(c) ? 'Meta' : 'Google'} yet · daily budget {inr(c.daily_budget)}</>}</div> : null}
                 {c.ext_error && <div className="error small">{c.ext_error}</div>}
@@ -95,15 +95,15 @@ export function Analytics() {
   const upcomingTotal = u.emi.amount + u.renewals.amount + u.maintenance.amount;
   return (
     <>
-      <PageHead title="Analytics" sub="Revenue, costs, leads and fleet performance in one place.">
+      <PageHead title="Analytics" sub="Total Business, costs, leads and fleet performance in one place.">
         <button className="btn" onClick={() => setTable(!table)}><Icon name={table ? 'chart' : 'list'} size={16} />{table ? 'Charts' : 'Table view'}</button>
         <div className="row" style={{ gap: 6 }}>{[[1, 'This month'], [3, '3 months'], [6, '6 months'], [12, '12 months']].map(([n, l]) => <button key={n} className={'chip' + (months === n ? ' active' : '')} onClick={() => setMonths(n)}>{l}</button>)}</div>
       </PageHead>
       <div className="stack loose">
         <div className="grid g4">
-          <Stat icon="wallet" label="Revenue collected" value={inrShort(t.revenue)} sub={`${t.bookings} bookings started`} />
+          <Stat icon="wallet" label="Total Business collected" value={inrShort(t.revenue)} sub={`${t.bookings} bookings started`} />
           <Stat icon="receipt" label="Total expenses" value={inrShort(t.expenses)} sub={`EMI ${inrShort(t.emi)} · Insurance ${inrShort(t.insurance)}`} />
-          <Stat icon="trend" label="Profit (revenue − expenses)" value={inrShort(t.profit)} tone={t.profit >= 0 ? 'good' : 'crit'} sub={t.revenue ? `${pct(t.profit, t.revenue)}% margin` : ''} />
+          <Stat icon="trend" label="Profit (Total Business − expenses)" value={inrShort(t.profit)} tone={t.profit >= 0 ? 'good' : 'crit'} sub={t.revenue ? `${pct(t.profit, t.revenue)}% margin` : ''} />
           <Stat icon="car" label="Fleet utilisation" value={`${t.utilisation}%`} sub={`${t.fleet} vehicles · share of days on rent`} />
           <Stat icon="inbox" label="Leads" value={t.leads} sub={`${t.converted} converted · ${t.conversion}% conversion`} />
           <Stat icon="megaphone" label="Ad spend" value={inrShort(t.ads)} sub={`${inr(t.cost_per_lead)} per lead · ${inr(t.cost_per_booking)} per booking`} />
@@ -112,13 +112,13 @@ export function Analytics() {
         </div>
 
         {table ? (
-          <div className="card"><Table rows={a.series} columns={[{ label: 'Month', render: (r) => fmtMonth(r.month) }, ...[['revenue', 'Revenue'], ['expenses', 'Expenses'], ['profit', 'Profit'], ['ads', 'Ads'], ['maintenance', 'Maintenance'], ['insurance', 'Insurance'], ['emi', 'EMI']].map(([k, l]) => ({ label: l, right: true, render: (r) => inr(r[k]) })),
+          <div className="card"><Table rows={a.series} columns={[{ label: 'Month', render: (r) => fmtMonth(r.month) }, ...[['revenue', 'Total Business'], ['expenses', 'Expenses'], ['profit', 'Profit'], ['ads', 'Ads'], ['maintenance', 'Maintenance'], ['insurance', 'Insurance'], ['emi', 'EMI']].map(([k, l]) => ({ label: l, right: true, render: (r) => inr(r[k]) })),
             { label: 'Bookings', right: true, render: (r) => r.bookings }, { label: 'Leads', right: true, render: (r) => r.leads }, { label: 'Converted', right: true, render: (r) => r.converted }]} /></div>
         ) : (
           <>
             <div className="grid cols-side" style={{ gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr)' }}>
-              <Panel title="Revenue and expenses" sub="Money collected against money spent, month by month">
-                <BarChart data={series} fmt={inrShort} series={[{ key: 'revenue', label: 'Revenue', color: SERIES[0] }, { key: 'expenses', label: 'Expenses', color: SERIES[1] }]} />
+              <Panel title="Total Business and expenses" sub="Money collected against money spent, month by month">
+                <BarChart data={series} fmt={inrShort} series={[{ key: 'revenue', label: 'Total Business', color: SERIES[0] }, { key: 'expenses', label: 'Expenses', color: SERIES[1] }]} />
               </Panel>
               <Panel title="Where the money goes" sub="Expenses by category in this period">
                 {a.expenseByCategory.length ? <HBars rows={a.expenseByCategory.map((r) => ({ label: r.category === "emi" ? "EMI" : r.category, value: r.value }))} fmt={inrShort} color={SERIES[1]} sub={(r) => `${pct(r.value, t.expenses)}%`} /> : <Empty icon="receipt" title="No expenses yet" />}
@@ -137,12 +137,12 @@ export function Analytics() {
                 <Table rows={a.sources} empty={<Empty icon="inbox" title="No leads in this period" />} columns={[{ label: 'Source', render: (s) => <b>{cap(s.source)}</b> }, { label: 'Leads', right: true, render: (s) => s.leads }, { label: 'Converted', right: true, render: (s) => `${s.converted} (${pct(s.converted, s.leads)}%)` },
                   { label: 'Ad spend', right: true, render: (s) => (s.spend ? inr(s.spend) : '—') }, { label: 'Cost / lead', right: true, render: (s) => (s.spend ? inr(s.spend / s.leads) : '—') }]} />
               </Panel>
-              <Panel title="Top earning models" sub="Revenue collected by car model">
-                {a.topModels.length ? <HBars rows={a.topModels.map((m) => ({ label: m.model, value: m.revenue, bookings: m.bookings }))} fmt={inrShort} color={SERIES[2]} sub={(r) => `· ${r.bookings} trips`} /> : <Empty icon="car" title="No revenue yet" />}
+              <Panel title="Top earning models" sub="Total Business collected by car model">
+                {a.topModels.length ? <HBars rows={a.topModels.map((m) => ({ label: m.model, value: m.revenue, bookings: m.bookings }))} fmt={inrShort} color={SERIES[2]} sub={(r) => `· ${r.bookings} trips`} /> : <Empty icon="car" title="No Total Business yet" />}
               </Panel>
             </div>
             <div className="grid g2">
-              <Panel title="Revenue by category">
+              <Panel title="Total Business by category">
                 <SegBar fmt={inrShort} parts={a.byCategory.map((c, i) => ({ label: cap(c.category), value: c.revenue, color: SERIES[i % SERIES.length] }))} />
               </Panel>
               <Panel title="Bookings by plan" sub="How long customers keep the cars">
@@ -167,7 +167,7 @@ export function Analytics() {
         </div>
         <div className="card"><div className="card-head"><h3>Campaign performance</h3></div>
           <Table rows={a.campaigns} empty={<Empty icon="megaphone" title="No campaigns yet" />} columns={[{ label: 'Campaign', render: (c) => <><b>{c.name}</b><div className="small muted">{cap(c.platform)}</div></> }, { label: 'Spend', right: true, render: (c) => inr(c.spend) }, { label: 'Leads', right: true, render: (c) => c.leads },
-            { label: 'Cost / lead', right: true, render: (c) => inr(c.leads ? c.spend / c.leads : 0) }, { label: 'Converted', right: true, render: (c) => `${c.converted} (${pct(c.converted, c.leads)}%)` }, { label: 'Revenue', right: true, render: (c) => inr(c.revenue) },
+            { label: 'Cost / lead', right: true, render: (c) => inr(c.leads ? c.spend / c.leads : 0) }, { label: 'Converted', right: true, render: (c) => `${c.converted} (${pct(c.converted, c.leads)}%)` }, { label: 'Total Business', right: true, render: (c) => inr(c.revenue) },
             { label: 'Return', right: true, render: (c) => (c.spend ? (c.revenue / c.spend).toFixed(1) + '×' : '—') }]} /></div>
       </div>
     </>
