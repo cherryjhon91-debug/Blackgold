@@ -4,9 +4,9 @@ import AdBuilder, { isMeta, PLATFORM_LABEL } from './AdBuilder.jsx';
 import { useAdmin, PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
 import { Badge, Empty, FormModal, Loading, Modal, Stat, Table, Tabs, act, confirmBox, toast } from '../components/ui.jsx';
-import { BarChart, LineChart, HBars, SegBar, SERIES } from '../components/charts.jsx';
+import { BarChart, LineChart, HBars, SegBar, SERIES, SCOPE_LINE } from '../components/charts.jsx';
 import { post, put, del, useData } from '../lib/api.js';
-import { inr, inrShort, fmtDate, fmtMonth, cap, today, PAY_MODES } from '../lib/format.js';
+import { inr, inrShort, fmtDate, fmtMonth, cap, today, PAY_MODES, reached } from '../lib/format.js';
 
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const campaignFields = (staff) => [{ name: 'name', label: 'Campaign name', required: true, full: true, placeholder: 'Instagram Reels — Weekend offer' },
@@ -100,8 +100,9 @@ export function Analytics() {
         <div className="row" style={{ gap: 6 }}>{[[1, 'This month'], [3, '3 months'], [6, '6 months'], [12, '12 months']].map(([n, l]) => <button key={n} className={'chip' + (months === n ? ' active' : '')} onClick={() => setMonths(n)}>{l}</button>)}</div>
       </PageHead>
       <div className="stack loose">
-        <div className="grid g4">
+        <div className="stats">
           <Stat icon="wallet" label="Total Business collected" value={inrShort(t.revenue)} sub={`${t.bookings} bookings started`} />
+          <Stat icon="trend" label="Business Scope this month" value={inrShort(a.scope.month)} sub={`${inrShort(a.scope.per_day)} a day · ${reached(a.scope.received, a.scope.month)} reached`} />
           <Stat icon="receipt" label="Total expenses" value={inrShort(t.expenses)} sub={`EMI ${inrShort(t.emi)} · Insurance ${inrShort(t.insurance)}`} />
           <Stat icon="trend" label="Profit (Total Business − expenses)" value={inrShort(t.profit)} tone={t.profit >= 0 ? 'good' : 'crit'} sub={t.revenue ? `${pct(t.profit, t.revenue)}% margin` : ''} />
           <Stat icon="car" label="Fleet utilisation" value={`${t.utilisation}%`} sub={`${t.fleet} vehicles · share of days on rent`} />
@@ -112,13 +113,13 @@ export function Analytics() {
         </div>
 
         {table ? (
-          <div className="card"><Table rows={a.series} columns={[{ label: 'Month', render: (r) => fmtMonth(r.month) }, ...[['revenue', 'Total Business'], ['expenses', 'Expenses'], ['profit', 'Profit'], ['ads', 'Ads'], ['maintenance', 'Maintenance'], ['insurance', 'Insurance'], ['emi', 'EMI']].map(([k, l]) => ({ label: l, right: true, render: (r) => inr(r[k]) })),
+          <div className="card"><Table rows={a.series} columns={[{ label: 'Month', render: (r) => fmtMonth(r.month) }, ...[['revenue', 'Total Business'], ['scope', 'Business Scope'], ['expenses', 'Expenses'], ['profit', 'Profit'], ['ads', 'Ads'], ['maintenance', 'Maintenance'], ['insurance', 'Insurance'], ['emi', 'EMI']].map(([k, l]) => ({ label: l, right: true, render: (r) => inr(r[k]) })),
             { label: 'Bookings', right: true, render: (r) => r.bookings }, { label: 'Leads', right: true, render: (r) => r.leads }, { label: 'Converted', right: true, render: (r) => r.converted }]} /></div>
         ) : (
           <>
             <div className="grid cols-side" style={{ gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr)' }}>
-              <Panel title="Total Business and expenses" sub="Money collected against money spent, month by month">
-                <BarChart data={series} fmt={inrShort} series={[{ key: 'revenue', label: 'Total Business', color: SERIES[0] }, { key: 'expenses', label: 'Expenses', color: SERIES[1] }]} />
+              <Panel title="Total Business and expenses" sub="Money collected against the Business Scope and money spent, month by month">
+                <BarChart data={series} fmt={inrShort} target={SCOPE_LINE} series={[{ key: 'revenue', label: 'Total Business', color: SERIES[0] }, { key: 'expenses', label: 'Expenses', color: SERIES[1] }]} />
               </Panel>
               <Panel title="Where the money goes" sub="Expenses by category in this period">
                 {a.expenseByCategory.length ? <HBars rows={a.expenseByCategory.map((r) => ({ label: r.category === "emi" ? "EMI" : r.category, value: r.value }))} fmt={inrShort} color={SERIES[1]} sub={(r) => `${pct(r.value, t.expenses)}%`} /> : <Empty icon="receipt" title="No expenses yet" />}

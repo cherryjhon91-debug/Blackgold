@@ -6,12 +6,14 @@ export const inrShort = (n) => {
   if (a >= 1e3) return '₹' + (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
   return '₹' + Math.round(v);
 };
+export const reached = (got, scope) => (scope > 0 ? num(Math.round((got / scope) * 100)) + '%' : '—');
 export const num = (n) => (Number(n) || 0).toLocaleString('en-IN');
 const asDate = (d) => (typeof d === 'string' && d.length === 10 ? new Date(d + 'T00:00:00') : new Date(d));
 export const fmtDate = (d) => (d ? asDate(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 export const fmtDay = (d) => (d ? asDate(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—');
 export const fmtDateTime = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 export const fmtMonth = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+export const monthDays = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
 export const ago = (d) => {
   if (!d) return '';
   const s = (Date.now() - new Date(d)) / 1000;

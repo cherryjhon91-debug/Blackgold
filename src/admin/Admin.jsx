@@ -9,7 +9,7 @@ import AppDownloads from '../components/AppDownloads.jsx';
 import Desk from './Desk.jsx';
 import Ownership, { OwnershipBoard } from './Ownership.jsx';
 import Locations from './Locations.jsx';
-import { inr, inrShort, fmtDateTime, fmtDay, ago, initials, cap } from '../lib/format.js';
+import { inr, inrShort, fmtDateTime, fmtDay, ago, initials, cap, reached } from '../lib/format.js';
 import Leads from './Leads.jsx';
 import { Bookings, BookingDetail } from './Bookings.jsx';
 import { Vehicles, VehicleDetail } from './Fleet.jsx';
@@ -23,8 +23,10 @@ import { WA_KIND } from './WaAlerts.jsx';
 import { WhatsAppInbox, Tracking } from './Live.jsx';
 import CarProfit from './CarProfit.jsx';
 import Revenue from './Revenue.jsx';
+import Scope, { ScopeCard } from './Scope.jsx';
 import StaffWork from './StaffWork.jsx';
 import StaffNotices from './StaffNotices.jsx';
+import Referrals from './Referrals.jsx';
 import Hr, { EmployeeDetail } from './Hr.jsx';
 import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
 
@@ -35,8 +37,8 @@ const NAV = [
   ['Overview', [['', 'Dashboard', 'home', null], ['desk', 'Handover desk', 'key', 'bookings'], ['alerts', 'Alerts', 'bell', null]]],
   ['Sales', [['leads', 'Leads', 'inbox', 'leads'], ['whatsapp', 'WhatsApp', 'chat', 'leads'], ['bookings', 'Bookings', 'calendar', 'bookings'], ['customers', 'Customers', 'users', 'customers']]],
   ['Fleet', [['fleet', 'Vehicles', 'car', 'fleet'], ['ownership', 'Own & attached cars', 'key', 'fleet'], ['locations', 'Locations', 'pin', 'fleet'], ['tracking', 'Live tracking', 'pin', 'fleet'], ['maintenance', 'Maintenance', 'wrench', 'maintenance'], ['documents', 'Documents', 'file', 'documents']]],
-  ['Money', [['revenue', 'Total Business', 'wallet', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans'], ['car-profit', 'Car profit', 'trend', 'analytics']]],
-  ['Growth', [['marketing', 'Marketing', 'megaphone', 'marketing'], ['analytics', 'Analytics', 'chart', 'analytics']]],
+  ['Money', [['revenue', 'Total Business', 'wallet', 'payments'], ['scope', 'Business Scope', 'trend', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans'], ['car-profit', 'Car profit', 'chart', 'analytics']]],
+  ['Growth', [['marketing', 'Marketing', 'megaphone', 'marketing'], ['referrals', 'Referrals', 'gift', 'customers'], ['analytics', 'Analytics', 'chart', 'analytics']]],
   ['People', [['me', 'My attendance', 'clock', null], ['work', 'Employee work', 'check', 'work'], ['hr', 'HR & Payroll', 'id', 'hr']]],
   ['Workspace', [['tasks', 'Tasks', 'tasks', null], ['team', 'Team & Roles', 'shield', 'team'], ['pricing', 'Pricing', 'tag', 'pricing'], ['api', 'API Dashboard', 'plug', 'settings'], ['settings', 'Admin Settings', 'settings', 'settings']]],
 ];
@@ -146,12 +148,14 @@ function Shell({ user, onSignOut }) {
               <Route path="maintenance" element={guard('maintenance', <Maintenance />)} />
               <Route path="documents" element={guard('documents', <Documents />)} />
               <Route path="revenue" element={guard('payments', <Revenue />)} />
+              <Route path="scope" element={guard('payments', <Scope />)} />
               <Route path="work" element={guard('work', <StaffWork />)} />
               <Route path="payments" element={<Navigate to="/admin/revenue" replace />} />
               <Route path="expenses" element={guard('expenses', <Expenses />)} />
               <Route path="loans" element={guard('loans', <Loans />)} />
               <Route path="car-profit" element={guard('analytics', <CarProfit />)} />
               <Route path="marketing" element={guard('marketing', <Marketing />)} />
+              <Route path="referrals" element={guard('customers', <Referrals />)} />
               <Route path="analytics" element={guard('analytics', <Analytics />)} />
               <Route path="tasks" element={<Tasks />} />
               <Route path="me" element={<MyAttendance company={meta?.company || {}} />} />
@@ -222,12 +226,14 @@ function Dashboard() {
         {can('leads.edit') && <Link className="btn" to="/admin/leads?new=1"><Icon name="plus" size={16} />Add lead</Link>}
       </PageHead>
       <div className="stack loose">
-        <div className="grid g4">
+        <div className="stats">
           <Stat icon="car" label="Cars on rent" value={`${d.on_rent} / ${d.fleet_total}`} sub={`${f.available || 0} available · ${f.maintenance || 0} in workshop`} />
           {money ? <Stat icon="wallet" label="Total Business this month" value={inrShort(d.revenue_month)} sub={`Expenses ${inrShort(d.expenses_month)}`} /> : <Stat icon="calendar" label="Booking requests" value={d.requests} sub="Waiting for confirmation" />}
+          {d.scope && <Stat icon="trend" label="Business Scope" value={inrShort(d.scope.per_day * d.scope.month_days)} sub={`This month · ${reached(d.scope.received, d.scope.per_day * d.scope.month_days)} reached`} />}
           <Stat icon="inbox" label="Leads this month" value={d.leads_month} sub={`${d.leads_converted_month} converted · ${d.leads_new} new to call`} />
           {money ? <Stat icon="receipt" label="To collect" value={inrShort(d.receivable)} sub={`Deposits held ${inrShort(d.deposits_held)}`} tone={d.receivable > 0 ? 'warn' : ''} /> : <Stat icon="bell" label="Open alerts" value={alerts.length} sub="Across your sections" />}
         </div>
+        {d.scope && <ScopeCard s={d.scope} days={d.revenue_14d} />}
         <div className="grid cols-side" style={{ gridTemplateColumns: 'minmax(0,1.5fr) minmax(0,1fr)' }}>
           <div className="stack loose">
             <div className="card">

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import DateFinder from './DateFinder.jsx';
 import { useAdmin, PageHead } from './Admin.jsx';
+import { CustomerReferral } from './Referrals.jsx';
 import HappyDaysView from './HappyDays.jsx';
 import HappyDays, { inDays } from '../components/HappyDays.jsx';
 import Icon from '../components/icons.jsx';
@@ -113,6 +114,7 @@ export function CustomerDetail() {
         <HappyDays days={c.happy_days} edit={edit} addUrl={`/customers/${id}/happy-days`} removeUrl={(d) => `/happy-days/${d.id}`} onChange={reload}>
           <p className="small muted">Special dates for greetings and offers. Send them from <Link className="gold" to="/admin/customers?view=happy">Customers → Happy Days</Link>.</p>
         </HappyDays>
+        <CustomerReferral id={id} edit={edit} />
         <div className="card">
           <div className="card-head"><h3>Rental history</h3></div>
           <Table rows={c.bookings} onRow={(b) => nav(`/admin/bookings/${b.id}`)} empty={<Empty icon="calendar" title="No bookings yet" />} columns={[

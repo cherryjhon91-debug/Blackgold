@@ -22,7 +22,7 @@ const finish = (r) => { r.spent = r.emi + r.maintenance + r.papers + r.other; r.
 
 function carRows([from, to], id) {
   const only = id ? ' AND v.id=' + Number(id) : '';
-  const rows = new Map(all(`SELECT v.id, v.reg_no, v.brand, v.model, v.variant, v.status, v.location, v.purchase_price FROM vehicles v WHERE 1=1${only}`).map((v) => [v.id, { ...v, ...blank(), trips: 0, days: 0 }]));
+  const rows = new Map(all(`SELECT v.id, v.reg_no, v.brand, v.model, v.variant, v.status, v.location, v.purchase_price, CASE WHEN v.status='inactive' THEN 0 ELSE COALESCE(v.daily_rate,0) END daily_rate FROM vehicles v WHERE 1=1${only}`).map((v) => [v.id, { ...v, ...blank(), trips: 0, days: 0 }]));
   for (const p of all(`SELECT v.id, ${INCOME} v FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN vehicles v ON v.id=b.vehicle_id WHERE p.type IN('rental','refund') AND substr(p.paid_at,1,10) BETWEEN ? AND ?${only} GROUP BY v.id`, from, to)) rows.get(p.id).revenue = p.v;
   for (const e of all(`SELECT v.id, ${GROUP} g, SUM(e.amount) v FROM expenses e JOIN vehicles v ON v.id=e.vehicle_id WHERE e.date BETWEEN ? AND ?${only} GROUP BY v.id, g`, from, to)) rows.get(e.id)[e.g] = e.v;
   const start = from === '0000-00-00' ? 0 : Date.parse(from + 'T00:00:00+05:30'); const end = Math.min(Date.now(), to === '9999-12-31' ? Infinity : Date.parse(to + 'T00:00:00+05:30') + DAY);

@@ -10,6 +10,7 @@ import { quote, rentalDays, tierRate } from '../../shared/pricing.js';
 import { Intro, Reveal, ScrollBar, ScrollStory } from './Motion.jsx';
 import CarViewer from './Viewer.jsx';
 import { adCampaign } from '../lib/track.js';
+import { invitedBy, forgetInvite } from '../lib/referral.js';
 import AppDownloads from '../components/AppDownloads.jsx';
 
 const SiteCtx = createContext(null);
@@ -25,7 +26,7 @@ export function SiteLayout() {
   useEffect(() => { window.scrollTo(0, 0); trackPage(pathname); }, [pathname]);
   useEffect(() => { if (config?.tracking) startTracking(config.tracking); }, [config]);
   const company = config?.company || {};
-  const ctx = useMemo(() => ({ company, locations: config?.locations || [], tiers: config?.tiers || [], me, ready, refreshMe, signOut: () => { token.set('customer', null); setMe(null); } }), [config, me, ready]);
+  const ctx = useMemo(() => ({ company, locations: config?.locations || [], tiers: config?.tiers || [], referral: config?.referral || {}, me, ready, refreshMe, signOut: () => { token.set('customer', null); setMe(null); } }), [config, me, ready]);
   return (
     <SiteCtx.Provider value={ctx}>
       <Intro /><ScrollBar />
@@ -185,6 +186,8 @@ export function Home() {
 
       <ScrollStory steps={steps} />
 
+      <ReferStrip />
+
       <section className="section alt" id="contact">
         <div className="container grid g2" style={{ alignItems: 'center', gap: 40 }}>
           <Reveal className="stack">
@@ -253,8 +256,9 @@ const PRESETS = [['1 day', 1], ['3 days', 3], ['1 week', 7], ['1 month', 30], ['
 
 export function CarPage() {
   const { id } = useParams();
-  const { tiers, me, company } = useSite();
+  const { tiers, me, company, refreshMe } = useSite();
   const nav = useNavigate();
+  const [useCredit, setUseCredit] = useState(true);
   const tomorrow = useMemo(() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); return d; }, []);
   const [sp] = useSearchParams(); const fromTrip = tripOk({ start: sp.get('start'), end: sp.get('end') }) && new Date(sp.get('start')) > new Date();
   const [start, setStart] = useState(fromTrip ? sp.get('start') : toLocalInput(tomorrow));
@@ -270,12 +274,13 @@ export function CarPage() {
   if (!v) return <Loading />;
   const nDays = valid ? rentalDays(toISO(start), toISO(end)) : 1;
   const q = quote(v, tiers, nDays);
+  const credit = useCredit ? Math.min(me?.referral?.balance || 0, q.rental) : 0;
   const book = async () => {
     if (!me) return nav('/login?next=' + encodeURIComponent(`/car/${id}`));
     setBusy(true);
-    const ok = await act(() => post('/me/bookings', { campaign_id: adCampaign(), vehicle_id: v.id, start_at: toISO(start), end_at: toISO(end), open_ended: flexible, notes }), 'Booking confirmed');
+    const ok = await act(() => post('/me/bookings', { campaign_id: adCampaign(), vehicle_id: v.id, start_at: toISO(start), end_at: toISO(end), open_ended: flexible, notes, use_credit: credit > 0 }), 'Booking confirmed');
     setBusy(false);
-    if (ok) { trackBooking(q.total ?? q.rental ?? 0, ok.id ?? ok.code); nav('/account'); }
+    if (ok) { trackBooking(q.total ?? q.rental ?? 0, ok.id ?? ok.code); if (credit > 0) refreshMe(); nav('/account'); }
   };
   return (
     <section className="section" style={{ paddingTop: 34 }}>
@@ -323,8 +328,10 @@ export function CarPage() {
             {q.savings > 0 && <div className="line-item good"><span>You save</span><b className="num">{inr(q.savings)}</b></div>}
             <div className="line-item"><span className="muted">Refundable deposit</span><b className="num">{inr(q.deposit)}</b></div>
             <div className="line-item"><span className="muted">Included kilometres</span><b className="num">{q.km_limit.toLocaleString('en-IN')} km</b></div>
-            <div className="line-item total"><span>{flexible ? 'Estimated rent' : 'Total rent'}</span><span className="gold num">{inr(q.rental)}</span></div>
+            {credit > 0 && <div className="line-item good"><span>Referral credit</span><b className="num">− {inr(credit)}</b></div>}
+            <div className="line-item total"><span>{flexible ? 'Estimated rent' : 'Total rent'}</span><span className="gold num">{inr(q.rental - credit)}</span></div>
           </div>
+          {me?.referral?.balance > 0 && <label className="check small"><input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} />Use my credit ({inr(me.referral.balance)} available)</label>}
           <input className="input" placeholder="Any note for us? (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Note" />
           <button className="btn primary lg block" disabled={busy || !valid || v.available < 1} onClick={book}>{v.available < 1 ? 'Not available for these dates' : me ? 'Book now' : 'Sign in to book'}</button>
           <p className="tiny dim center">Instant confirmation. No payment now — you pay at pickup{valid ? ` · ${fmtDateTime(toISO(start))}` : ''}.</p>
@@ -332,6 +339,20 @@ export function CarPage() {
         </aside>
       </div>
     </section>
+  );
+}
+
+// Shown on the home page while the referral program runs.
+function ReferStrip() {
+  const { referral, me } = useSite();
+  if (!referral.on) return null;
+  const code = me ? '' : invitedBy();
+  return (
+    <section className="section" id="refer" style={{ paddingBlock: 40 }}><div className="container"><Reveal className="card pad row between wrap refer-strip">
+      <div className="row top grow"><span className="step-n"><Icon name="gift" size={20} /></span><div>{code ? <><h3>A friend invited you</h3><p className="muted small">Sign up with code <b>{code}</b>{referral.friend_bonus > 0 ? ` and get ${inr(referral.friend_bonus)} off your first booking` : ''}.</p></>
+        : <><h3>Refer a friend, get {inr(referral.bonus)}</h3><p className="muted small">When your friend finishes their first rental, you get {inr(referral.bonus)} off your next booking.{referral.friend_bonus > 0 ? ` Your friend gets ${inr(referral.friend_bonus)} off too.` : ''}</p></>}</div></div>
+      <Link className="btn primary" to={me ? '/account?tab=refer' : '/login' + (code ? '' : '?next=' + encodeURIComponent('/account?tab=refer'))}>{code ? 'Sign up' : 'Get my code'}</Link>
+    </Reveal></div></section>
   );
 }
 
@@ -354,7 +375,8 @@ function Gallery({ v }) {
 }
 
 export function AuthPage() {
-  const { refreshMe, me } = useSite();
+  const { refreshMe, me, referral } = useSite();
+  const [ref, setRef] = useState(invitedBy);
   const [params] = useSearchParams();
   const nav = useNavigate();
   const [mode, setMode] = useState('otp'); // otp | login | register
@@ -368,7 +390,7 @@ export function AuthPage() {
   const submit = async (v) => done(await post(`/auth/customer/${mode}`, v), mode === 'login' ? 'Welcome back' : 'Account created');
   const run = async (fn) => { setBusy(true); try { await fn(); } catch (e) { toast(e.message, 'error'); } setBusy(false); };
   const sendOtp = (e) => { e?.preventDefault(); run(async () => { const r = await post('/auth/otp/send', { phone }); setTestCode(r.test ? r.test_code : null); setCode(''); setStep('code'); setWait(30); }); };
-  const verify = (e) => { e?.preventDefault(); run(async () => { const r = await post('/auth/otp/verify', { phone, code, name: step === 'name' ? name : undefined }); if (r.need_name) setStep('name'); else await done(r, 'Signed in'); }); };
+  const verify = (e) => { e?.preventDefault(); run(async () => { const r = await post('/auth/otp/verify', { phone, code, name: step === 'name' ? name : undefined, ref: step === 'name' && referral.on && ref.trim() ? ref : undefined }); if (r.need_name) setStep('name'); else { if (step === 'name') forgetInvite(); await done(r, 'Signed in'); } }); };
   const head = mode === 'otp' ? (step === 'phone' ? ['Sign in or sign up', 'Enter your mobile number'] : step === 'code' ? ['Verify', 'Enter the OTP'] : ['One last thing', 'What is your name?']) : mode === 'login' ? ['Welcome back', 'Sign in with password'] : ['New here', 'Create your account'];
   return (
     <section className="section">
@@ -397,13 +419,14 @@ export function AuthPage() {
           {mode === 'otp' && step === 'name' && (
             <form className="stack" onSubmit={verify}>
               <div className="field"><label htmlFor="otp-name">Full name (as on your driving licence)</label><input id="otp-name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></div>
+              {referral.on && <div className="field"><label htmlFor="otp-ref">Referral code (optional)</label><input id="otp-ref" className="input" value={ref} maxLength={20} autoCapitalize="characters" onChange={(e) => setRef(e.target.value.toUpperCase())} />{referral.friend_bonus > 0 && <span className="tiny dim">Get {inr(referral.friend_bonus)} off your first booking with a friend's code.</span>}</div>}
               <button className="btn primary lg block" disabled={busy || name.trim().length < 2}>{busy ? 'Creating…' : 'Create my account'}</button>
             </form>
           )}
-          {mode !== 'otp' && <Form key={mode} submitLabel={mode === 'login' ? 'Sign In' : 'Create account'} onSubmit={submit}
+          {mode !== 'otp' && <Form key={mode} initial={{ ref: mode === 'register' && referral.on ? ref : undefined }} submitLabel={mode === 'login' ? 'Sign In' : 'Create account'} onSubmit={submit}
             fields={[...(mode === 'register' ? [{ name: 'name', label: 'Full name (as on licence)', required: true, full: true, autoComplete: 'name' }] : []),
               { name: 'phone', label: 'Mobile number', type: 'tel', required: true, full: true, placeholder: '10-digit number', autoComplete: 'tel' },
-              { name: 'password', label: 'Password', type: 'password', required: true, full: true, autoComplete: mode === 'login' ? 'current-password' : 'new-password', hint: mode === 'register' ? 'At least 6 characters' : undefined }]} />}
+              { name: 'password', label: 'Password', type: 'password', required: true, full: true, autoComplete: mode === 'login' ? 'current-password' : 'new-password', hint: mode === 'register' ? 'At least 6 characters' : undefined }, ...(mode === 'register' && referral.on ? [{ name: 'ref', label: 'Referral code (optional)', full: true }] : [])]} />}
           <div className="stack tight" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
             {mode !== 'otp' && <button className="btn ghost" onClick={() => { setMode('otp'); setStep('phone'); }}><Icon name="phone" size={15} />Sign in with OTP instead</button>}
             {mode !== 'login' && <button className="btn ghost" onClick={() => setMode('login')}><Icon name="key" size={15} />Sign in with password</button>}

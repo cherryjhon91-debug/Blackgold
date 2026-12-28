@@ -8,8 +8,10 @@ import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, cus
 import { mountHr, workDetails } from './hr.js';
 import { mountCarMoney } from './car-money.js';
 import { mountRevenue } from './revenue.js';
+import { mountScope } from './scope.js';
 import { mountStaffWork } from './staff-work.js';
 import { mountStaffNotices, noteStaff } from './staff-notices.js';
+import { mountReferrals, checkCode, join, publicProgram, referralBrief, creditBalance, useCredit, releaseCredit, trimCredit, rewardReferral } from './referrals.js';
 import { mountStaffSms, SMS_KEYS } from './staff-sms.js';
 import { mountAds, ADS_KEYS, ADS_SECRETS, ADS_SHAPE } from './ads.js';
 import { bookingRows, bookingRow, busyVehicleIds, alerts, dashboard, analytics, campaignStats } from './logic.js';
@@ -81,7 +83,8 @@ app.post('/api/auth/customer/register', h((req) => {
   if (existing?.password_hash) bad('This mobile number is already registered. Please sign in.');
   let id = existing?.id;
   if (existing) bad('This mobile number already has an account. Sign in with OTP.');
-  else id = insert('customers', { name, phone, email, password_hash: hashPassword(password) });
+  const friend = req.body.ref ? checkCode(req.body.ref) : null;
+  tx(() => { id = insert('customers', { name, phone, email, password_hash: hashPassword(password) }); if (friend) join(id, friend); });
   return { token: sign({ sub: id, kind: 'customer' }), user: customerView(get('SELECT * FROM customers WHERE id=?', id)) };
 }));
 app.post('/api/auth/customer/login', h((req) => {
@@ -197,7 +200,7 @@ app.delete('/api/locations/:id', staff('fleet.edit'), h((req) => {
   run('DELETE FROM locations WHERE id=?', l.id);
 }));
 
-app.get('/api/public/config', h(() => ({ locations: locationRows('WHERE l.active=1').filter((l) => l.vehicles > 0).map(({ id, name, address, phone, hours, map_url, vehicles }) => ({ id, name, address, phone, hours, map_url, vehicles })), company: companyInfo(), tiers: tiers().filter((t) => t.active), tracking: Object.fromEntries(TRACK_KEYS.map((k) => [k, setting(k)])) })));
+app.get('/api/public/config', h(() => ({ locations: locationRows('WHERE l.active=1').filter((l) => l.vehicles > 0).map(({ id, name, address, phone, hours, map_url, vehicles }) => ({ id, name, address, phone, hours, map_url, vehicles })), company: companyInfo(), referral: publicProgram(), tiers: tiers().filter((t) => t.active), tracking: Object.fromEntries(TRACK_KEYS.map((k) => [k, setting(k)])) })));
 app.get('/api/public/vehicles', h((req) => publicFleet(req.query.start, req.query.end).map(({ ids, ...g }) => g)));
 app.get('/api/public/vehicles/:id', h((req) => {
   const g = publicFleet(req.query.start, req.query.end).find((x) => x.ids.includes(Number(req.params.id)));
@@ -309,7 +312,7 @@ app.post('/api/whatsapp/logout', staff('settings.edit'), h(async () => { await l
 
 /* ───────── Customer app ───────── */
 const myDocs = (id) => all('SELECT d.id, d.kind, d.file_id FROM customer_docs d WHERE d.customer_id=? ORDER BY d.id', id);
-app.get('/api/me', customer, h((req) => ({ ...req.customer, docs: myDocs(req.customer.id), happy_days: happyDays(req.customer.id), digilocker: { enabled: digilockerReady(), link: digilockerLink(req.customer.id) } })));
+app.get('/api/me', customer, h((req) => ({ ...req.customer, referral: referralBrief(req.customer.id), docs: myDocs(req.customer.id), happy_days: happyDays(req.customer.id), digilocker: { enabled: digilockerReady(), link: digilockerLink(req.customer.id) } })));
 app.put('/api/me', customer, h((req) => {
   const { name, email, address, city, dob, emergency_name, emergency_phone } = req.body;
   update('customers', req.customer.id, { name: name || req.customer.name, email, address, city, dob, emergency_name, emergency_phone });
@@ -346,6 +349,7 @@ const bookingDetail = (id) => {
   b.inspections = all('SELECT i.*, u.name user_name FROM inspections i LEFT JOIN users u ON u.id=i.user_id WHERE booking_id=? ORDER BY i.id', id).map((i) => ({
     ...i, checklist: JSON.parse(i.checklist || '{}'), photos: all('SELECT angle, file_id FROM inspection_photos WHERE inspection_id=?', i.id), videos: all('SELECT label, file_id FROM inspection_videos WHERE inspection_id=? ORDER BY id', i.id), damages: all('SELECT * FROM damages WHERE inspection_id=?', i.id) }));
   b.charges = bookingCharges(id);
+  b.credit_available = creditBalance(b.customer_id);
   b.agreement = bookingAgreement(id);
   return b;
 };
@@ -373,6 +377,7 @@ app.post('/api/me/bookings', customer, h((req) => {
     if (camp && !get(`SELECT 1 FROM leads WHERE phone=? AND status NOT IN('converted','lost')`, req.customer.phone))
       insert('leads', { name: req.customer.name || 'Website visitor', phone: req.customer.phone, source: camp.platform, campaign_id: camp.id, message: 'Booked on the website after clicking the ad', customer_id: req.customer.id, updated_at: now() });
     const id = createBooking({ customer_id: req.customer.id, vehicle: v, start_at, end_at, open_ended: req.body.open_ended ? 1 : 0, notes: req.body.notes, status: 'confirmed', source: 'app' });
+    if (req.body.use_credit && creditBalance(req.customer.id) > 0) useCredit(id, ['confirmed']);
     const lead = get(`SELECT id FROM leads WHERE phone=? AND status NOT IN('converted','lost')`, req.customer.phone);
     if (lead) { update('leads', lead.id, { status: 'converted', customer_id: req.customer.id, updated_at: now() }); update('bookings', id, { lead_id: lead.id }); }
     return { id, status: 'confirmed' };
@@ -381,7 +386,7 @@ app.post('/api/me/bookings', customer, h((req) => {
 app.post('/api/me/bookings/:id/cancel', customer, h((req) => {
   const b = get('SELECT * FROM bookings WHERE id=? AND customer_id=?', req.params.id, req.customer.id);
   if (!b || !['requested', 'confirmed'].includes(b.status)) bad('This booking can no longer be cancelled here. Please call us.');
-  update('bookings', b.id, { status: 'cancelled', cancelled_reason: 'Cancelled by customer' });
+  tx(() => { update('bookings', b.id, { status: 'cancelled', cancelled_reason: 'Cancelled by customer' }); releaseCredit(b.id); });
 }));
 
 function createBooking({ customer_id, vehicle, start_at, end_at, open_ended = 0, rate_per_day, deposit_amount, km_per_day, extra_km_rate, notes, status, source, lead_id, created_by, pickup_location }) {
@@ -403,8 +408,10 @@ app.get('/api/dashboard', staff(), h((req) => dashboard(req.staff)));
 app.get('/api/alerts', staff(), h((req) => alerts(req.staff)));
 mountCarMoney(app);
 mountRevenue(app);
+mountScope(app);
 mountStaffWork(app);
 mountStaffNotices(app);
+mountReferrals(app);
 mountStaffSms(app);
 app.get('/api/analytics', staff('analytics.view'), h((req) => analytics(Math.min(24, Math.max(1, int(req.query.months) || 6)))));
 app.get('/api/staff-lite', staff(), h(() => all('SELECT u.id, u.name, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id WHERE u.active=1 ORDER BY u.name')));
@@ -712,7 +719,7 @@ app.put('/api/bookings/:id', staff('bookings.edit'), h((req) => tx(() => {
   if (b.status === 'completed') { // after the return only the bill can be corrected
     for (const k of ['late_charge', 'damage_charge', 'fuel_charge', 'other_charge', 'discount_amount', 'extra_km_charge']) if (body[k] !== undefined && body[k] !== '') patch[k] = Math.max(0, int(body[k]));
     for (const k of ['other_charge_note', 'notes']) if (body[k] !== undefined) patch[k] = body[k];
-    if (Object.keys(patch).length) { update('bookings', b.id, patch); }
+    if (Object.keys(patch).length) { update('bookings', b.id, patch); trimCredit(b.id, req.staff.id); }
     return;
   }
   for (const k of ['notes', 'pickup_location']) if (body[k] !== undefined) patch[k] = body[k];
@@ -732,6 +739,7 @@ app.put('/api/bookings/:id', staff('bookings.edit'), h((req) => tx(() => {
     patch.tier_name = body.tier_name || pickTier(tiers(), days)?.name || b.tier_name;
   }
   update('bookings', b.id, patch);
+  trimCredit(b.id, req.staff.id);
 })));
 app.post('/api/bookings/:id/confirm', staff('bookings.edit'), h((req) => tx(() => {
   const b = get('SELECT * FROM bookings WHERE id=?', req.params.id);
@@ -747,6 +755,7 @@ app.post('/api/bookings/:id/cancel', staff('bookings.edit'), h((req) => {
   if (!['requested', 'confirmed', 'active'].includes(b?.status)) bad('A finished booking cannot be cancelled');
   tx(() => {
     update('bookings', b.id, { status: 'cancelled', cancelled_reason: req.body.reason || 'Cancelled by staff' });
+    releaseCredit(b.id, req.staff.id);
     if (b.status === 'active') run(`UPDATE vehicles SET status=? WHERE id=? AND status='rented'`, yardStatus(b.vehicle_id), b.vehicle_id); // the car is back in the yard
   });
 }));
@@ -832,11 +841,14 @@ app.post('/api/bookings/:id/return', staff('bookings.edit'), h((req) => tx(() =>
     damage_charge: int(body.damage_charge), fuel_charge: int(body.fuel_charge), late_charge: int(body.late_charge), other_charge: int(body.other_charge), other_charge_note: body.other_charge_note, discount_amount: int(body.discount_amount) });
   update('vehicles', b.vehicle_id, { status: yardStatus(b.vehicle_id), odometer: end_km });
   // Settlement: optionally take the balance out of the deposit, collect the rest, refund what is left.
+  trimCredit(b.id, req.staff.id);
   let d = bookingRow(b.id); const s = body.settlement || {};
   if (s.adjust_deposit && d.balance > 0 && d.deposit_held > 0) recordPayment(b, req.staff.id, { type: 'rental', amount: Math.min(d.balance, d.deposit_held), mode: 'deposit_adjust', paid_at: at, note: 'Adjusted from deposit' });
   if (s.collect?.amount) recordPayment(b, req.staff.id, { type: 'rental', ...s.collect, paid_at: at, note: 'Final settlement' });
+  trimCredit(b.id, req.staff.id);
   d = bookingRow(b.id);
   if (s.refund_deposit && d.deposit_held > 0) insert('payments', { booking_id: b.id, customer_id: b.customer_id, type: 'deposit_refund', direction: 'out', amount: d.deposit_held, mode: s.refund?.mode, txn_id: s.refund?.txn_id, paid_at: at, user_id: req.staff.id, note: 'Deposit refund' });
+  rewardReferral(b); // the friend's first rental is finished: the customer who referred them gets the bonus
 })));
 
 /* ───────── Payments & expenses ───────── */

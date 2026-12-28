@@ -1,3 +1,4 @@
+import CreditRow from '../components/CreditRow.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
@@ -249,6 +250,7 @@ export function BookingDetail() {
           </div>
           <div className="stack loose">
             <div className="card pad stack"><h3>Bill</h3><Bill b={b} />
+              {edit && <CreditRow b={b} path="/bookings" onChange={refresh} mayEnd />}
               {b.status === 'active' && b.accrued_due > 0 && <div className="note">Rent due till today: <b>{inr(b.accrued_due)}</b></div>}</div>
             <Link to={`/admin/customers/${b.customer_id}`} className="card pad hover stack tight">
               <div className="row between"><h3>Customer</h3><Badge value={b.customer.kyc_status}>KYC {b.customer.kyc_status}</Badge></div>
@@ -438,7 +440,9 @@ function Return({ b, onClose, onDone }) {
   const rental = n(bill.days) * n(bill.rate_per_day);
   const pickupIns = b.inspections?.find((i) => i.type === 'pickup');
   const tripCharges = n(ins.fastag_used) + n(ins.challan_amount); // FASTag tolls and challans found in the return check
-  const total = rental + n(bill.extra_km_charge) + n(bill.damage_charge) + n(bill.fuel_charge) + n(bill.late_charge) + n(bill.other_charge) + n(b.charges_amount) + tripCharges - n(bill.discount_amount);
+  const gross = rental + n(bill.extra_km_charge) + n(bill.damage_charge) + n(bill.fuel_charge) + n(bill.late_charge) + n(bill.other_charge) + n(b.charges_amount) + tripCharges - n(bill.discount_amount);
+  const credit = Math.min(n(b.credit_used), Math.max(0, gross - b.paid_amount)); // credit that is not needed goes back to the customer
+  const total = gross - credit;
   const balance = total - b.paid_amount;
   const adjust = settle.adjust ? Math.min(Math.max(balance, 0), b.deposit_held) : 0;
   const toCollect = Math.max(0, balance - adjust); const refund = b.deposit_held - adjust;
@@ -468,11 +472,12 @@ function Return({ b, onClose, onDone }) {
           <div className="stack">
             <div className="card pad" style={{ background: 'var(--bg2)' }}>
               <div className="line-item"><span className="muted">Rent ({n(bill.days)} × {inr(bill.rate_per_day)})</span><b className="num">{inr(rental)}</b></div>
-              <div className="line-item"><span className="muted">Other charges</span><b className="num">{inr(total - rental + n(bill.discount_amount) - n(b.charges_amount) - tripCharges)}</b></div>
+              <div className="line-item"><span className="muted">Other charges</span><b className="num">{inr(gross - rental + n(bill.discount_amount) - n(b.charges_amount) - tripCharges)}</b></div>
               {n(ins.fastag_used) > 0 && <div className="line-item"><span className="muted">FASTag tolls used</span><b className="num">{inr(ins.fastag_used)}</b></div>}
               {n(ins.challan_amount) > 0 && <div className="line-item"><span className="muted">Challans in this trip ({n(ins.challan_count) || 1})</span><b className="num">{inr(ins.challan_amount)}</b></div>}
               {b.charges_amount > 0 && <div className="line-item"><span className="muted">Challans & tolls ({b.charges.length})</span><b className="num">{inr(b.charges_amount)}</b></div>}
               {n(bill.discount_amount) > 0 && <div className="line-item good"><span>Discount</span><b className="num">− {inr(bill.discount_amount)}</b></div>}
+              {credit > 0 && <div className="line-item good"><span>Referral credit</span><b className="num">− {inr(credit)}</b></div>}
               <div className="line-item total"><span>Total</span><span className="num">{inr(total)}</span></div>
               <div className="line-item"><span className="muted">Already paid</span><b className="num good">{inr(b.paid_amount)}</b></div>
               <div className="line-item"><span className="muted">{balance >= 0 ? 'Balance' : 'Excess paid'}</span><b className={'num ' + (balance > 0 ? 'warn' : '')}>{inr(Math.abs(balance))}</b></div>

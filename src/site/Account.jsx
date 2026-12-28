@@ -5,6 +5,8 @@ import Icon from '../components/icons.jsx';
 import CarArt from '../components/CarArt.jsx';
 import { Badge, Loading, Modal, Tabs, Form, PhotoInput, toast, act, confirmBox } from '../components/ui.jsx';
 import { BookingStepper, Bill, PaymentList, InspectionView, InvoiceModal, NoBookings, ChargeList } from '../components/BookingParts.jsx';
+import CreditRow from '../components/CreditRow.jsx';
+import Refer from './Refer.jsx';
 import { AgreementModal } from '../components/Agreement.jsx';
 import HappyDays from '../components/HappyDays.jsx';
 import { api, post, put, useData } from '../lib/api.js';
@@ -34,7 +36,7 @@ export default function Account() {
   const { me, ready, refreshMe, signOut } = useSite();
   const nav = useNavigate();
   const [reading, setReading] = useState(catchDigilocker);
-  const [tab, setTab] = useState(reading ? 'kyc' : 'bookings');
+  const [tab, setTab] = useState(reading ? 'kyc' : new URLSearchParams(location.search).get('tab') === 'refer' ? 'refer' : 'bookings');
   useEffect(() => {
     const kept = me && sessionStorage.getItem(DL_KEY); if (!kept) return;
     sessionStorage.removeItem(DL_KEY); const back = JSON.parse(kept);
@@ -63,8 +65,9 @@ export default function Account() {
             {tab !== 'kyc' && me.kyc_status !== 'submitted' && <button className="btn primary" onClick={() => setTab('kyc')}>Upload documents</button>}
           </div>
         )}
-        <Tabs tabs={[['bookings', 'My bookings'], ['kyc', <span key="k">KYC <Badge value={me.kyc_status} tone={tone} /></span>], ['profile', 'Profile']]} value={tab} onChange={setTab} />
+        <Tabs tabs={[['bookings', 'My bookings'], ['kyc', <span key="k">KYC <Badge value={me.kyc_status} tone={tone} /></span>], ...(me.referral?.show ? [['refer', <span key="r">Refer & earn{me.referral.balance > 0 ? <> <Badge tone="good">{inr(me.referral.balance)}</Badge></> : null}</span>]] : []), ['profile', 'Profile']]} value={tab} onChange={setTab} />
         {tab === 'bookings' && <Bookings />}
+        {tab === 'refer' && <Refer onChange={refreshMe} />}
         {tab === 'kyc' && <div className="stack loose">
           <DigiLocker me={me} reading={reading} refresh={refreshMe} />
           <Kyc key={me.digilocker?.link?.linked_at || 'manual'} me={me} onSaved={refreshMe} />
@@ -85,6 +88,7 @@ export default function Account() {
 }
 
 function Bookings() {
+  const { refreshMe } = useSite();
   const { data, reload } = useData('/me/bookings');
   const [open, setOpen] = useState(null);
   if (!data) return <Loading />;
@@ -103,7 +107,7 @@ function Bookings() {
           </div>
         </button>
       ))}
-      {open && <BookingModal id={open} onClose={() => { setOpen(null); reload(); }} />}
+      {open && <BookingModal id={open} onClose={() => { setOpen(null); reload(); refreshMe(); }} />}
     </div>
   );
 }
@@ -193,7 +197,7 @@ function BookingModal({ id, onClose }) {
                 {b.reg_no && b.status !== 'requested' && <span className="row"><Icon name="car" size={15} />{b.reg_no}</span>}
               </div>
             </div>
-            <div><h4 style={{ marginBottom: 6 }}>Bill</h4><Bill b={b} /></div>
+            <div><h4 style={{ marginBottom: 6 }}>Bill</h4><Bill b={b} /><CreditRow b={b} path="/me/bookings" onChange={reload} /></div>
           </div>
           {b.charges?.length > 0 && <div><h4 style={{ marginBottom: 10 }}>Challans & tolls during your rental</h4><ChargeList charges={b.charges} /></div>}
           <PayOnline b={b} onPaid={reload} />

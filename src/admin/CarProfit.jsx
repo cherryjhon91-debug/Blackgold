@@ -3,9 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
 import { Badge, Empty, ExportButton, FormModal, Loading, Search, Stat, Table, toast } from '../components/ui.jsx';
-import { BarChart, HBars, SERIES } from '../components/charts.jsx';
+import { BarChart, HBars, SERIES, SCOPE_LINE } from '../components/charts.jsx';
 import { post, useData } from '../lib/api.js';
-import { inr, inrShort, fmtDate, fmtMonth, cap, today } from '../lib/format.js';
+import { inr, inrShort, fmtDate, fmtMonth, cap, today, monthDays, reached } from '../lib/format.js';
 import { expenseFields } from './forms.js';
 
 const PERIODS = [[1, 'This month'], [3, '3 months'], [6, '6 months'], [12, '12 months'], [0, 'All time']];
@@ -97,11 +97,11 @@ export function CarMoney({ vehicle, onChange }) {
       {d.emi_before.n > 0 && <p className="small muted">{d.emi_before.n} EMIs ({inr(d.emi_before.amount)}) were marked as already paid when the loan was added. They have no payment date here, so they are not counted above.</p>}
       {d.entries.length > 0 && <div className="grid cols-side" style={{ gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr)' }}>
         <div className="card pad stack"><div><h3>Month by month</h3>{d.months.length > 12 && <p className="small muted">Last 12 months of this period</p>}</div>
-          <BarChart data={recent.map((m) => ({ ...m, label: fmtMonth(m.month) }))} fmt={inrShort} series={[{ key: 'revenue', label: 'Total Business', color: SERIES[0] }, { key: 'spent', label: 'Spent', color: SERIES[1] }]} /></div>
+          <BarChart data={recent.map((m) => ({ ...m, label: fmtMonth(m.month), scope: c.daily_rate * monthDays(m.month) }))} fmt={inrShort} target={SCOPE_LINE} series={[{ key: 'revenue', label: 'Total Business', color: SERIES[0] }, { key: 'spent', label: 'Spent', color: SERIES[1] }]} /></div>
         <div className="card pad stack"><h3>Where the money went</h3>{costs.length ? <HBars rows={costs} fmt={inrShort} color={SERIES[1]} /> : <Empty icon="receipt" title="Nothing spent in this period" />}</div>
       </div>}
       {d.months.length > 0 && <div className="card"><div className="card-head"><h3>Monthly summary</h3></div>
-        <Table rows={[...d.months].reverse()} columns={[{ label: 'Month', render: (m) => <b>{fmtMonth(m.month)}</b>, nowrap: true }, { label: 'Total Business', right: true, render: (m) => amount(m.revenue) }, ...COSTS.map(([k, l]) => ({ label: l, right: true, render: (m) => amount(m[k]) })), { label: 'Total spent', right: true, render: (m) => money(m.spent) }, { label: 'Profit', right: true, render: (m) => <Profit v={m.profit} /> }]} /></div>}
+        <Table rows={[...d.months].reverse()} columns={[{ label: 'Month', render: (m) => <b>{fmtMonth(m.month)}</b>, nowrap: true }, { label: 'Total Business', right: true, render: (m) => amount(m.revenue) }, { label: 'Business Scope', right: true, nowrap: true, render: (m) => <>{amount(c.daily_rate * monthDays(m.month))}<div className="small muted">{reached(m.revenue, c.daily_rate * monthDays(m.month))} reached</div></> }, ...COSTS.map(([k, l]) => ({ label: l, right: true, render: (m) => amount(m[k]) })), { label: 'Total spent', right: true, render: (m) => money(m.spent) }, { label: 'Profit', right: true, render: (m) => <Profit v={m.profit} /> }]} /></div>}
       <div className="card"><div className="card-head"><h3>All entries</h3>{d.entry_count > d.entries.length && <span className="small muted">Latest {d.entries.length} of {d.entry_count}</span>}</div>
         <Table rows={d.entries} empty={<Empty icon="receipt" title="No income or expenses in this period" />} columns={[
           { label: 'Date', render: (e) => fmtDate(e.date), nowrap: true }, { label: 'Type', render: (e) => <Badge tone={e.type === 'rental' ? 'good' : ''}>{TYPE[e.type] || cap(e.type)}</Badge> },

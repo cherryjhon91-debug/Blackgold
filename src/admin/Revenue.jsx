@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
 import { Badge, Empty, ExportButton, Loading, Stat, Table, Tabs } from '../components/ui.jsx';
-import { BarChart, HBars, LineChart, SERIES } from '../components/charts.jsx';
+import { BarChart, HBars, LineChart, SCOPE_LINE, SERIES } from '../components/charts.jsx';
 import { useData } from '../lib/api.js';
-import { inr, inrShort, num, fmtDate, fmtDay, fmtDateTime, fmtMonth, cap, today, PAY_MODES, STATUS_LABEL } from '../lib/format.js';
+import { inr, inrShort, num, fmtDate, fmtDay, fmtDateTime, fmtMonth, cap, today, PAY_MODES, STATUS_LABEL, reached } from '../lib/format.js';
 
 const PAY_LABEL = { deposit: 'Deposit', rental: 'Rent', deposit_refund: 'Deposit refund', refund: 'Rent refund' };
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -41,7 +41,7 @@ function group(days, by) {
   for (const d of days) {
     const w = weekday(d.date); const key = by === 'day' ? w : by === 'week' ? plus(d.date, -w) : d.date.slice(0, 7);
     const g = out.get(key) || { id: key, from: d.date, n: 0, bookings: 0, cancelled: 0, revenue: 0, deposits: 0, deposits_refunded: 0 };
-    for (const k of SUMS) g[k] += d[k];
+    for (const k of SUMS) g[k] += d[k]; g.scope = (g.scope || 0) + d.scope;
     g.to = d.date; g.n++; out.set(key, g);
   }
   const rows = [...out.values()].map((g) => {
@@ -52,9 +52,9 @@ function group(days, by) {
   return by === 'day' ? rows.sort((a, b) => a.id - b.id) : rows;
 }
 
-const Chart = ({ title, rows, field, fmt, color }) => (
+const Chart = ({ title, rows, field, fmt, color, target }) => (
   <div className="card pad stack"><h3>{title}</h3>
-    {rows.length > 45 ? <LineChart data={rows} fmt={fmt} height={210} area series={[{ key: field, label: title, color }]} /> : <BarChart data={rows} fmt={fmt} height={210} series={[{ key: field, label: title, color }]} />}
+    {rows.length > 45 ? <LineChart data={rows} fmt={fmt} height={210} area={!target} series={[{ key: field, label: title, color }, ...(target ? [target] : [])]} /> : <BarChart data={rows} fmt={fmt} height={210} target={target} series={[{ key: field, label: title, color }]} />}
   </div>
 );
 const TopCars = ({ title, rows, field, fmt, color }) => {
@@ -89,9 +89,11 @@ export default function Revenue() {
   if (!data) return <Loading />;
 
   const t = data.totals; const chosen = car && data.list.find((v) => String(v.id) === car);
-  const days = fillDays(data.days, from, to);
+  // Business Scope: the tariffs of the cars shown, for every date of the period.
+  const perDay = data.cars.reduce((s, v) => s + v.daily_rate, 0);
+  const days = fillDays(data.days, from, to).map((d) => ({ ...d, scope: perDay }));
   const period = days.length ? span(days[0].date, days.at(-1).date) : span(from, to);
-  const cars = data.cars.map((v) => ({ ...v, name: `${v.brand} ${v.model}`, note: v.reg_no }));
+  const cars = data.cars.map((v) => ({ ...v, name: `${v.brand} ${v.model}`, note: v.reg_no, scope: v.daily_rate * days.length }));
   const booked = cars.filter((v) => v.bookings > 0).length;
   const rows = by === 'car' ? cars.sort((a, b) => b.bookings - a.bookings || b.revenue - a.revenue || a.name.localeCompare(b.name)) : group(days, by);
   // Long periods would be mostly empty dates, so the date table then keeps only the ones with something on them.
@@ -109,24 +111,25 @@ export default function Revenue() {
       <div className="stack loose">
         {filters}
         <div className="row wrap" style={{ gap: 10 }}><h2 style={{ fontSize: 19 }}>{period}</h2>{chosen && <span className="muted">{chosen.brand} {chosen.model} · {chosen.reg_no}</span>}</div>
-        <div className="grid g4">
+        <div className="stats">
           <Stat icon="calendar" label="Bookings made" value={num(t.bookings)} sub={t.cancelled ? `${num(t.cancelled)} of them cancelled later` : 'None cancelled'} />
           <Stat icon="wallet" label="Total Business received" value={money(t.revenue)} sub="Rent and charges, less rent refunds" />
+          <Stat icon="trend" label="Business Scope" value={inr(perDay * days.length)} sub={`${inr(perDay)} a day × ${num(days.length)} ${days.length === 1 ? 'day' : 'days'} · ${reached(t.revenue, perDay * days.length)} reached`} />
           <Stat icon="shield" label="Deposits received" value={inr(t.deposits)} sub={`${inr(t.deposits_refunded)} refunded · not in Total Business`} />
           {chosen ? <Stat icon="receipt" label="Payment entries" value={num(data.payment_count)} sub="Received and refunded" /> : <Stat icon="car" label="Cars booked" value={num(booked)} sub={`Out of ${num(cars.length)} cars`} />}
         </div>
 
         <Tabs tabs={VIEWS} value={by} onChange={(v) => set({ by: v })} />
         {by === 'car' ? !car && <div className="grid g2"><TopCars title="Most booked cars" rows={[...rows]} field="bookings" fmt={num} color={SERIES[0]} /><TopCars title="Cars with highest Total Business" rows={[...rows]} field="revenue" fmt={inrShort} color={SERIES[2]} /></div>
-          : rows.length > 1 && <div className="grid g2"><Chart title="Bookings made" rows={rows} field="bookings" fmt={whole} color={SERIES[0]} /><Chart title="Total Business received" rows={rows} field="revenue" fmt={inrShort} color={SERIES[2]} /></div>}
+          : rows.length > 1 && <div className="grid g2"><Chart title="Bookings made" rows={rows} field="bookings" fmt={whole} color={SERIES[0]} /><Chart title="Total Business received" rows={rows} field="revenue" fmt={inrShort} color={SERIES[2]} target={SCOPE_LINE} /></div>}
         <div className="card">
           <div className="card-head wrap"><div><h3>{VIEWS.find(([k]) => k === by)[1]}</h3>{(long || canOpen) && <p className="small muted">{[long && 'Only dates with bookings or payments are listed.', canOpen && `Click a ${by} to see its bookings and payments.`].filter(Boolean).join(' ')}</p>}</div>
-            <ExportButton name={`total-business-${by}-wise`} rows={shown} cols={[[HEAD[by], 'name'], ...(by === 'car' ? [['Reg no', 'reg_no']] : by === 'date' ? [['Day', 'note']] : []), ['Bookings made', 'bookings'], ['Cancelled', 'cancelled'], ['Total Business', 'revenue'], ['Deposits received', 'deposits'], ['Deposits refunded', 'deposits_refunded']]} />
+            <ExportButton name={`total-business-${by}-wise`} rows={shown} cols={[[HEAD[by], 'name'], ...(by === 'car' ? [['Reg no', 'reg_no']] : by === 'date' ? [['Day', 'note']] : []), ['Bookings made', 'bookings'], ['Cancelled', 'cancelled'], ['Total Business', 'revenue'], ['Business Scope', 'scope'], ['Reached', (r) => reached(r.revenue, r.scope)], ['Deposits received', 'deposits'], ['Deposits refunded', 'deposits_refunded']]} />
           </div>
           <Table rows={shown} onRow={canOpen ? open : undefined} empty={<Empty icon="calendar" title="Nothing in this period" />} columns={[
             { label: HEAD[by], render: (r) => <><b>{r.name}</b><div className="small muted">{r.note}</div></>, nowrap: true },
             { label: 'Bookings made', right: true, render: (r) => count(r.bookings) }, { label: 'Cancelled', right: true, render: (r) => r.cancelled || <span className="dim">—</span> },
-            { label: 'Total Business', right: true, render: (r) => <b>{amount(r.revenue)}</b> }, { label: 'Deposits received', right: true, render: (r) => amount(r.deposits) }, { label: 'Deposits refunded', right: true, render: (r) => amount(r.deposits_refunded) }]} />
+            { label: 'Total Business', right: true, render: (r) => <b>{amount(r.revenue)}</b> }, { label: 'Business Scope', right: true, nowrap: true, render: (r) => <>{amount(r.scope)}<div className="small muted">{reached(r.revenue, r.scope)} reached</div></> }, { label: 'Deposits received', right: true, render: (r) => amount(r.deposits) }, { label: 'Deposits refunded', right: true, render: (r) => amount(r.deposits_refunded) }]} />
         </div>
 
         <Tabs tabs={[['bookings', `Bookings made (${num(t.bookings)})`], ['payments', `Payments (${num(data.payment_count)})`]]} value={tab} onChange={setTab} />

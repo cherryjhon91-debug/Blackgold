@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { all, get, run, insert, update, now, addDays, localDate, setting, setSetting, phone10, db, DATA } from './db.js';
+import { all, get, run, insert, update, tx, now, addDays, localDate, setting, setSetting, phone10, db, DATA } from './db.js';
 import { bad, sign, staff, customer, customerView, hmac, limit, hasPerm } from './auth.js';
 import { bookingRow, COVER_SQL, alerts } from './logic.js';
 export { COVER_SQL };
 import { whatsappStatus, sendWhatsApp, sendWhatsAppAny, canSendWhatsApp } from './whatsapp.js';
 import { noteReply } from './wa-alerts.js';
 import { pauseBot } from './bot.js';
+import { checkCode, join } from './referrals.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS otps(id INTEGER PRIMARY KEY, phone TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, created_at TEXT);
@@ -219,7 +220,9 @@ export function mountIntegrations(app) {
     if (!c) {
       const name = String(req.body.name || '').trim();
       if (!name) return { need_name: true }; // first visit: the app asks for the name and calls again with the same OTP
-      c = get('SELECT * FROM customers WHERE id=?', insert('customers', { name, phone }));
+      const friend = req.body.ref ? checkCode(req.body.ref) : null;
+      const id = tx(() => { const n = insert('customers', { name, phone }); if (friend) join(n, friend); return n; });
+      c = get('SELECT * FROM customers WHERE id=?', id);
     }
     run('DELETE FROM otps WHERE phone=?', phone);
     return { token: sign({ sub: c.id, kind: 'customer' }), user: customerView(c) };

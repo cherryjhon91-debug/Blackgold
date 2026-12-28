@@ -24,7 +24,7 @@ export function mountRevenue(app) {
     const days = {};
     for (const r of [...all(`SELECT ${MADE} date, ${BOOKED} FROM bookings b ${inMade} GROUP BY 1`, ...range), ...all(`SELECT ${PAID} date, ${MONEY} ${PAYMENTS} ${inPaid} GROUP BY 1`, ...range)]) Object.assign(days[r.date] ||= { ...blank(), date: r.date }, r);
 
-    const cars = new Map(all(`SELECT id, reg_no, brand, model, status FROM vehicles ORDER BY brand, model, reg_no`).map((v) => [v.id, { ...v, ...blank() }]));
+    const cars = new Map(all(`SELECT id, reg_no, brand, model, status, CASE WHEN status='inactive' THEN 0 ELSE COALESCE(daily_rate,0) END daily_rate FROM vehicles ORDER BY brand, model, reg_no`).map((v) => [v.id, { ...v, ...blank() }]));
     const list = [...cars.values()].map(({ id, reg_no, brand, model }) => ({ id, reg_no, brand, model }));
     for (const r of [...all(`SELECT b.vehicle_id id, ${BOOKED} FROM bookings b ${inMade} GROUP BY 1`, ...range), ...all(`SELECT b.vehicle_id id, ${MONEY} ${PAYMENTS} ${inPaid} GROUP BY 1`, ...range)]) if (cars.has(r.id)) Object.assign(cars.get(r.id), r);
 

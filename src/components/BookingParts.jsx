@@ -19,6 +19,7 @@ export function Bill({ b }) {
       <div className="line-item"><span className="muted">{inr(b.rate_per_day)} × {b.bill_days} day{b.bill_days > 1 ? 's' : ''} <span className="dim">({b.tier_name}{b.discount_pct > 0 ? ` · ${b.discount_pct}% off` : ''})</span></span><b className="num">{inr(b.rental_amount)}</b></div>
       {extra.map(([k, v]) => <div className="line-item" key={k}><span className="muted">{k}</span><b className="num">{inr(v)}</b></div>)}
       {b.discount_amount > 0 && <div className="line-item good"><span>Discount</span><b className="num">− {inr(b.discount_amount)}</b></div>}
+      {b.credit_used > 0 && <div className="line-item good"><span>Referral credit</span><b className="num">− {inr(b.credit_used)}</b></div>}
       <div className="line-item total"><span>Total{b.status === 'active' && b.open_ended ? ' so far' : ''}</span><span className="num">{inr(b.total_amount)}</span></div>
       <div className="line-item"><span className="muted">Paid</span><b className="num good">{inr(b.paid_amount)}</b></div>
       <div className="line-item"><span className="muted">{b.balance < 0 ? 'Excess paid' : 'Balance'}</span><b className={'num ' + (b.balance > 0 ? 'warn' : '')}>{inr(Math.abs(b.balance))}</b></div>
@@ -86,7 +87,7 @@ export function ChargeList({ charges, onRemove }) {
 export function InvoiceModal({ b, onClose }) {
   const c = b.company || {};
   const rows = [[`Rent — ${b.brand} ${b.model} (${b.reg_no}) · ${b.bill_days} day${b.bill_days > 1 ? 's' : ''} × ${inr(b.rate_per_day)}`, b.rental_amount], ['Extra kilometres', b.extra_km_charge], ['Damage charges', b.damage_charge], ['Fuel charges', b.fuel_charge], ['Late return', b.late_charge],
-    [b.other_charge_note || 'Other charges', b.other_charge], ...(b.charges || []).map((c) => [`${CHARGE_LABEL[c.kind] || 'Charge'}${c.incurred_on ? ' · ' + fmtDate(c.incurred_on) : ''}${c.ref_no ? ' · ' + c.ref_no : ''} (#${c.id})`, c.amount]), ['Discount', -b.discount_amount]].filter(([, v]) => v);
+    [b.other_charge_note || 'Other charges', b.other_charge], ...(b.charges || []).map((c) => [`${CHARGE_LABEL[c.kind] || 'Charge'}${c.incurred_on ? ' · ' + fmtDate(c.incurred_on) : ''}${c.ref_no ? ' · ' + c.ref_no : ''} (#${c.id})`, c.amount]), ['Discount', -b.discount_amount], ['Referral credit', -(b.credit_used || 0)]].filter(([, v]) => v);
   return (
     <Modal title={`Invoice ${b.code}`} size="lg" onClose={onClose} footer={<button className="btn primary" onClick={() => window.print()}><Icon name="printer" size={16} />Print / Save PDF</button>}>
       <div className="invoice">

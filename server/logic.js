@@ -3,6 +3,7 @@ import { brokenConnections } from './connections.js';
 import { openWaAlerts } from './wa-alerts.js';
 import { hasPerm } from './auth.js';
 import { upcomingHappyDays } from './happy.js';
+import { fleetScope, istToday, monthDays, receivedDays } from './scope.js';
 import { rentalDays, DAY } from '../shared/pricing.js';
 
 // A vehicle's own photo, otherwise the first photo uploaded for its model.
@@ -30,7 +31,7 @@ export function decorate(b, nowIso = new Date().toISOString()) {
   // Challans, tolls and similar costs recorded against the booking (they can arrive after the car is back).
   const charges = get('SELECT COALESCE(SUM(amount),0) v FROM booking_charges WHERE booking_id=?', b.id).v;
   const extras = (b.extra_km_charge || 0) + (b.damage_charge || 0) + (b.fuel_charge || 0) + (b.late_charge || 0) + (b.other_charge || 0) + charges;
-  const total = b.status === 'cancelled' ? 0 : rental + extras - (b.discount_amount || 0);
+  const total = b.status === 'cancelled' ? 0 : rental + extras - (b.discount_amount || 0) - (b.credit_used || 0);
   return {
     ...b,
     bill_days: billDays,
@@ -41,7 +42,7 @@ export function decorate(b, nowIso = new Date().toISOString()) {
     total_amount: total,
     paid_amount: paid,
     balance: total - paid,
-    accrued_due: b.status === 'active' ? Math.max(0, Math.min(elapsed, billDays) * b.rate_per_day - paid) : 0,
+    accrued_due: b.status === 'active' ? Math.max(0, Math.min(elapsed, billDays) * b.rate_per_day - paid - (b.credit_used || 0)) : 0,
     deposit_paid: depIn,
     deposit_held: depIn - depOut - depAdj,
     overdue: b.status === 'active' && !b.open_ended && new Date(b.end_at) < new Date(nowIso),
@@ -148,25 +149,25 @@ export function dashboard(staff) {
   const active = bookingRows(`WHERE b.status IN('requested','confirmed','active') ORDER BY b.start_at`);
   const dateOf = (iso) => localDate(iso);
   const { deposits, receivable } = moneyTotals();
+  const day = istToday(); const month = day.slice(0, 7); const received = (from) => receivedDays(from, day);
+  const thisMonth = received(month + '-01').reduce((s, d) => s + d.value, 0);
   return {
     fleet,
+    scope: hasPerm(staff, 'payments.view') || hasPerm(staff, 'analytics.view') ? { ...fleetScope(), month, month_days: monthDays(month), received: thisMonth } : null,
     fleet_total: Object.entries(fleet).filter(([k]) => k !== 'inactive').reduce((s, [, n]) => s + n, 0),
     on_rent: active.filter((b) => b.status === 'active').length,
     requests: active.filter((b) => b.status === 'requested').length,
     pickups_today: active.filter((b) => b.status === 'confirmed' && dateOf(b.start_at) <= today),
     returns_today: active.filter((b) => b.status === 'active' && !b.open_ended && dateOf(b.end_at) <= today),
     upcoming: active.filter((b) => b.status !== 'active').slice(0, 8),
-    revenue_month: sum(`SELECT SUM(amount) v FROM payments WHERE type='rental' AND substr(paid_at,1,7)=?`, m),
+    revenue_month: thisMonth,
     expenses_month: sum(`SELECT SUM(amount) v FROM expenses WHERE substr(date,1,7)=?`, m),
     leads_month: sum(`SELECT COUNT(*) v FROM leads WHERE substr(created_at,1,7)=?`, m),
     leads_converted_month: sum(`SELECT COUNT(*) v FROM leads WHERE status='converted' AND substr(created_at,1,7)=?`, m),
     leads_new: sum(`SELECT COUNT(*) v FROM leads WHERE status='new'`),
     deposits_held: deposits,
     receivable,
-    revenue_14d: (() => {
-      const rows = Object.fromEntries(all(`SELECT substr(paid_at,1,10) d, SUM(amount) v FROM payments WHERE type='rental' AND paid_at>=? GROUP BY d`, addDays(new Date(), -14).toISOString()).map((r) => [r.d, r.v]));
-      return Array.from({ length: 14 }, (_, i) => { const d = localDate(addDays(new Date(), i - 13)); return { date: d, value: rows[d] || 0 }; });
-    })(),
+    revenue_14d: received(new Date(Date.parse(day) - 13 * DAY).toISOString().slice(0, 10)),
     my_tasks: all(`SELECT * FROM tasks WHERE assigned_to=? AND status!='done' ORDER BY due_date IS NULL, due_date LIMIT 8`, staff.id),
     recent_leads: hasPerm(staff, 'leads.view') ? all(`SELECT id,name,phone,source,status,created_at FROM leads ORDER BY created_at DESC LIMIT 6`) : [],
   };
@@ -181,12 +182,13 @@ export function analytics(months = 6) {
   const bk = byMonth(all(`SELECT substr(start_at,1,7) m, COUNT(*) v FROM bookings WHERE status IN('active','completed') AND start_at>=? GROUP BY m`, from));
   const ld = byMonth(all(`SELECT substr(created_at,1,7) m, COUNT(*) v, SUM(status='converted') c FROM leads WHERE created_at>=? GROUP BY m`, from));
   const exp = all(`SELECT substr(date,1,7) m, category c, SUM(amount) v FROM expenses WHERE date>=? GROUP BY m,c`, from);
+  const perDay = fleetScope().per_day;
   const series = keys.map((m) => {
     const e = exp.filter((x) => x.m === m);
     const cat = (c) => e.find((x) => x.c === c)?.v || 0;
     const expenses = e.reduce((s, x) => s + x.v, 0);
     const revenue = rev[m]?.v || 0;
-    return { month: m, revenue, expenses, profit: revenue - expenses, ads: cat('ads'), maintenance: cat('maintenance'), insurance: cat('insurance'), emi: cat('emi'),
+    return { month: m, scope: perDay * monthDays(m), revenue, expenses, profit: revenue - expenses, ads: cat('ads'), maintenance: cat('maintenance'), insurance: cat('insurance'), emi: cat('emi'),
       bookings: bk[m]?.v || 0, leads: ld[m]?.v || 0, converted: ld[m]?.c || 0 };
   });
   const tot = (k) => series.reduce((s, r) => s + r[k], 0);
@@ -226,6 +228,7 @@ export function analytics(months = 6) {
   const leads = tot('leads'); const converted = tot('converted'); const ads = tot('ads');
   return {
     months, series, expenseByCategory, sources, funnel, campaigns, topModels, byCategory, byTier,
+    scope: { per_day: perDay, month: series.at(-1).scope, received: series.at(-1).revenue },
     totals: { revenue: tot('revenue'), expenses: tot('expenses'), profit: tot('profit'), bookings: tot('bookings'), leads, converted, ads, maintenance: tot('maintenance'), insurance: tot('insurance'), emi: tot('emi'),
       conversion: leads ? Math.round((converted / leads) * 1000) / 10 : 0, cost_per_lead: leads ? Math.round(ads / leads) : 0, cost_per_booking: converted ? Math.round(ads / converted) : 0, utilisation, fleet: fleetCount, ...moneyTotals() },
     upcoming: {
