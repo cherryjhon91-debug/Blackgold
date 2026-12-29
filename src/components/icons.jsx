@@ -57,7 +57,7 @@ export default function Icon({ name, size = 18, stroke = 2, style, className }) 
   );
 }
 
-// The company logo plate (public/logo.png, cut from the owner's artwork). "big" is for the sign-in and print headers.
+// The company logo without its frame (public/logo.png, see-through background). Papers use logo-paper.webp, which has a black background. ?v= makes browsers fetch a changed logo. "big" is for the sign-in and print headers.
 export const Logo = ({ small, big }) => (
-  <span className={'logo' + (small ? ' sm' : big ? ' big' : '')}><img src={big ? '/logo.webp' : '/logo-sm.webp'} alt="Black Gold Rent A Car" width="1716" height="670" draggable="false" /></span>
+  <span className={'logo' + (small ? ' sm' : big ? ' big' : '')}><img src={big ? '/logo.webp?v=2' : '/logo-sm.webp?v=2'} alt="Black Gold Rent A Car" width="844" height="260" draggable="false" /></span>
 );

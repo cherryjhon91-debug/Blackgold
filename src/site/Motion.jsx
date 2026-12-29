@@ -30,7 +30,7 @@ export function Intro() {
       <div className="intro-mark">
         <div className="intro-crown">
           <span className="intro-ring" /><span className="intro-ring r2" />
-          <img className="intro-logo" src="/logo.webp" alt="Black Gold Rent A Car" width="900" height="351" draggable="false" />
+          <img className="intro-logo" src="/logo.webp?v=2" alt="Black Gold Rent A Car" width="844" height="260" draggable="false" />
         </div>
         <div className="intro-tag">Self-drive car rentals</div>
       </div>

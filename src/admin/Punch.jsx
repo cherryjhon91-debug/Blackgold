@@ -204,7 +204,7 @@ export function PayslipModal({ slip, company, onClose }) {
   return (
     <Modal title={`Payslip ${monthName(slip.month)}`} size="lg" onClose={onClose} footer={<button className="btn primary" onClick={() => window.print()}><Icon name="printer" size={16} />Print / Save PDF</button>}>
       <div className="invoice">
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20 }}><div><img className="doc-logo" src="/logo-sm.webp" alt="" /><h2>{company.company_name}</h2><div className="muted">{company.address}</div></div><div className="right"><h3>PAYSLIP</h3><div className="muted">{monthName(slip.month)}</div></div></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20 }}><div><img className="doc-logo" src="/logo-paper.webp" alt="" /><h2>{company.company_name}</h2><div className="muted">{company.address}</div></div><div className="right"><h3>PAYSLIP</h3><div className="muted">{monthName(slip.month)}</div></div></div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20, margin: '20px 0' }}>
           <div><b>{c.name}</b><br />{c.designation}{c.emp_code ? <><br />Employee ID: {c.emp_code}</> : null}{c.joined_on ? <><br />Joined: {fmtDate(c.joined_on)}</> : null}</div>
           <div className="right">{c.pan ? <>PAN: {c.pan}<br /></> : null}{c.uan ? <>UAN: {c.uan}<br /></> : null}{c.account_no ? <>{c.bank_name || 'Bank'} {c.account_no}<br /></> : null}</div>
