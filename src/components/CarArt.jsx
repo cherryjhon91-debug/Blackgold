@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { Fragment, useEffect, useId, useRef } from 'react';
 import { fileUrl } from '../lib/api.js';
 import Icon from './icons.jsx';
 import carPhoto from '../assets/car-drive.webp';
@@ -9,21 +9,37 @@ const CAR_SET = { srcSet: `${carPhotoSm} 760w, ${carPhoto} 1350w`, sizes: '(max-
 // The owner's car picture, cut out of its studio background and facing right, so it can drive across the page.
 // The wheels get a turning shine laid exactly over the rims (the photo is at an angle, so each one is an ellipse).
 const PHOTO = { w: 1350, h: 461, wheels: [[80, 297, 50, 80], [667, 334, 72, 94]] }; // rim centre x, centre y, half-width, half-height (px in the picture)
+// The tyre around each rim: the flat side facing us, and the tread, whose far edge sits a little further right (same four numbers as a rim).
+const TYRES = [{ side: [79, 293, 51, 101], tread: [89, 291, 51, 99] }, { side: [654, 324, 82, 122], tread: [670, 324, 82, 121] }];
+// Marks painted around a tyre as a ring of [size in degrees, strength 0-1]. Uneven on purpose: an even pattern looks still, or backwards, at speed.
+const ring = (rgb, marks) => { let a = 0; return `conic-gradient(${marks.map(([deg, o]) => { const s = `rgba(${rgb}, ${o}) ${a}deg ${a + deg}deg`; a += deg; return s; }).join(', ')})`; };
+const TREAD = ring('176, 176, 184', Array.from({ length: 36 }, (_, i) => [[6.5, [0.5, 0.2, 0.34, 0.14, 0.42][(i * 7) % 5] * (i % 12 < 7 ? 1 : 0.45)], [3.5, 0]]).flat());
+const LETTERS = [5, 3, 6, 4, 5, 7, 3, 5].flatMap((d) => [[d, 0.6], [2, 0]]); // 54 degrees of raised lettering
+const SIDE = ring('226, 214, 194', [...LETTERS, [76, 0.03], [14, 0.4], [36, 0.03], ...LETTERS, [58, 0.03], [9, 0.4], [59, 0.03]]);
 const pct = (v) => (v * 100).toFixed(3) + '%';
 
 // spin: true = wheels keep turning; 'scroll' = wheels follow the page scroll (see .rc-spin.roll). flip = face left.
 export function RealCar({ spin = false, glow = false, flip = false }) {
   const { w, h, wheels } = PHOTO;
+  const turn = 'rc-spin ' + (spin === 'scroll' ? 'roll' : 'auto');
+  // A round box laid over an ellipse of the photo, and the photo itself lined up inside that box.
+  const over = ([cx, cy, rx, ry]) => ({ left: pct((cx - ry) / w), top: pct((cy - ry) / h), width: pct((2 * ry) / w), transform: `scaleX(${(rx / ry).toFixed(3)})` });
+  const crop = ([cx, cy, rx, ry]) => <img src={carPhoto} {...CAR_SET} alt="" draggable="false" style={{ position: 'absolute', maxWidth: 'none', width: pct(w / (2 * rx)), height: pct(h / (2 * ry)), left: pct(-(cx - rx) / (2 * rx)), top: pct(-(cy - ry) / (2 * ry)) }} />;
   return (
     <div className={'rc' + (flip ? ' flip' : '')} role="img" aria-label="Black sports car" style={{ aspectRatio: `${w} / ${h}` }}>
       {glow && <span className="rc-beam car-lamp" />}
       <img src={carPhoto} {...CAR_SET} alt="" draggable="false" width={w} height={h} decoding="async" />
-      {spin && wheels.map(([cx, cy, rx, ry]) => (
-        <span key={cx} className="rc-hub" style={{ left: pct((cx - ry) / w), top: pct((cy - ry) / h), width: pct((2 * ry) / w), transform: `scaleX(${(rx / ry).toFixed(3)})` }}>
-          {/* the rim itself, taken from the photo, turning inside its own outline */}
-          <i className={'rc-spin ' + (spin === 'scroll' ? 'roll' : 'auto')}><img src={carPhoto} {...CAR_SET} alt="" draggable="false" style={{ position: 'absolute', maxWidth: 'none', width: pct(w / (2 * rx)), height: pct(h / (2 * ry)), left: pct(-(cx - rx) / (2 * rx)), top: pct(-(cy - ry) / (2 * ry)) }} /></i>
-        </span>
-      ))}
+      {spin && wheels.map((rim, i) => {
+        const { side, tread } = TYRES[i];
+        // Bottom to top: turning tread, the still photo of the tyre's side (its light must not turn), turning side marks, turning rim.
+        return (
+          <Fragment key={rim[0]}>
+            <span className="rc-hub rc-tread" style={over(tread)}><i className={turn} style={{ background: TREAD }} /><b /></span>
+            <span className="rc-hub" style={over(side)}>{crop(side)}<i className={turn + ' rc-side'} style={{ background: SIDE }} /></span>
+            <span className="rc-hub" style={over(rim)}><i className={turn}>{crop(rim)}</i></span>
+          </Fragment>
+        );
+      })}
       {glow && <><span className="rc-beam near car-lamp" /><span className="rc-lamp car-lamp" /><span className="rc-lamp far car-lamp" /><span className="rc-tail car-tail" /><span className="rc-rev car-rev" /></>}
     </div>
   );

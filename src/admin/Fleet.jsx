@@ -8,7 +8,7 @@ import { Badge, Empty, FormModal, KV, Loading, Search, Stat, Table, Tabs, act, c
 import { post, put, del, fileUrl, uploadFile, useData } from '../lib/api.js';
 import { inr, inrShort, num, fmtDate, fmtDateTime, daysUntil, cap, CATEGORIES , ANGLES } from '../lib/format.js';
 import { CarMoney } from './CarProfit.jsx';
-import { vehicleFields, rcFields, docFields, maintFields, loanFields } from './forms.js';
+import { vehicleFields, PAPERS, paperFields, docFields, maintFields, loanFields } from './forms.js';
 
 export const ExpiryBadge = ({ date }) => {
   const d = daysUntil(date);
@@ -19,12 +19,19 @@ export const ExpiryBadge = ({ date }) => {
 // View buttons for a paper: one photo, or front and back.
 export const DocLinks = ({ d }) => [[d.file_id, d.back_file_id ? 'Front' : 'View'], [d.back_file_id, 'Back']].filter(([f]) => f).map(([f, label]) => <a key={label} className="btn sm" href={fileUrl(f)} target="_blank" rel="noreferrer">{label}</a>);
 
-// Saves the RC photos of the vehicle form into the car's RC record, or starts one.
-const saveRc = async (vehicleId, rc, x) => {
-  const front = x.rc_front_file_id || null; const back = x.rc_back_file_id || null;
-  if (front === (rc?.file_id || null) && back === (rc?.back_file_id || null)) return;
-  const body = { file_id: front, back_file_id: back };
-  if (rc) await put(`/vehicle-docs/${rc.id}`, body); else await post('/vehicle-docs', { ...body, vehicle_id: vehicleId, type: 'RC', number: x.reg_no });
+// The vehicle form shows the photos of the newest record of each paper (the server sends the newest first).
+const paperPhotos = (docs) => Object.fromEntries(PAPERS.flatMap((p) => { const d = docs.find((x) => x.type === p.type); return [[p.front, d?.file_id], [p.back, d?.back_file_id]]; }));
+// Saves the paper photos that were changed in the vehicle form into the car's records, or starts a record.
+// The car itself is already saved, so a paper that fails is named and the others still go through.
+const savePapers = async (vehicleId, docs, x) => {
+  const failed = [];
+  for (const p of PAPERS) {
+    const d = docs.find((y) => y.type === p.type); const body = { file_id: x[p.front] || null, back_file_id: x[p.back] || null };
+    if (body.file_id === (d?.file_id || null) && body.back_file_id === (d?.back_file_id || null)) continue;
+    try { if (d) await put(`/vehicle-docs/${d.id}`, body); else await post('/vehicle-docs', { ...body, vehicle_id: vehicleId, type: p.type, expiry_date: x[p.expiry], number: p.type === 'RC' ? x.reg_no : undefined }); }
+    catch (e) { failed.push(`${p.type} (${e.message})`); }
+  }
+  if (failed.length) toast(`These photos were not saved: ${failed.join(', ')}. Add them again under Documents.`, 'error');
 };
 
 // The "Pickup location" box of a vehicle offers the locations set up in Fleet → Locations.
@@ -65,7 +72,7 @@ export function Vehicles() {
           ))}
         </div>
       ) : <Empty icon="car" title="No vehicles match">Add your first vehicle to get started.</Empty>}
-      {adding && <FormModal title="Add vehicle" size="lg" fields={[...withPlaces(vehicleFields, places), ...(can('documents.edit') ? rcFields : [])]} onClose={() => setAdding(false)} submitLabel="Add vehicle" onSubmit={async (v) => { const r = await post('/vehicles', v); toast('Vehicle added'); try { await saveRc(r.id, null, v); } catch (e) { toast(`The RC photos were not saved: ${e.message}`, 'error'); } nav(`/admin/fleet/${r.id}`); }} />}
+      {adding && <FormModal title="Add vehicle" size="lg" fields={[...withPlaces(vehicleFields, places), ...(can('documents.edit') ? paperFields() : [])]} onClose={() => setAdding(false)} submitLabel="Add vehicle" onSubmit={async (v) => { const r = await post('/vehicles', v); toast('Vehicle added'); if (can('documents.edit')) await savePapers(r.id, [], v); nav(`/admin/fleet/${r.id}`); }} />}
     </>
   );
 }
@@ -315,7 +322,7 @@ export function VehicleDetail() {
             { label: 'Km', render: (b) => (b.end_km ? num(b.end_km - b.start_km) : '—') }, { label: 'Total', right: true, render: (b) => inr(b.total_amount) }, { label: 'Status', render: (b) => <Badge value={b.status} /> }]} /></div>
         )}
       </div>
-      {modal?.kind === 'edit' && <FormModal title="Edit vehicle" size="lg" fields={[...withPlaces(vehicleFields, places, v.location).filter((f) => f.name !== 'status'), ...(can('documents.edit') ? rcFields : [])]} initial={{ ...v, rc_front_file_id: latestDoc('RC')?.file_id, rc_back_file_id: latestDoc('RC')?.back_file_id }} onClose={() => setModal(null)} onSubmit={async (x) => { const { docs, loans, maintenance, damages, bookings, revenue, expenses, status, ...body } = x; await put(`/vehicles/${id}`, body); if (can('documents.edit')) await saveRc(v.id, latestDoc('RC'), x); done('Vehicle saved'); }} />}
+      {modal?.kind === 'edit' && <FormModal title="Edit vehicle" size="lg" fields={[...withPlaces(vehicleFields, places, v.location).filter((f) => f.name !== 'status'), ...(can('documents.edit') ? paperFields(v.docs) : [])]} initial={{ ...v, ...paperPhotos(v.docs) }} onClose={() => setModal(null)} onSubmit={async (x) => { const { docs, loans, maintenance, damages, bookings, revenue, expenses, status, ...body } = x; await put(`/vehicles/${id}`, body); if (can('documents.edit')) await savePapers(v.id, v.docs, x); done('Vehicle saved'); }} />}
       {modal?.kind === 'doc' && <FormModal title={modal.row ? 'Edit document' : 'Add / renew document'} fields={docFields(null, !modal.row)} initial={modal.row} onClose={() => setModal(null)}
         onSubmit={async (x) => { modal.row ? await put(`/vehicle-docs/${modal.row.id}`, x) : await post('/vehicle-docs', { ...x, vehicle_id: v.id }); done('Document saved'); }} />}
       {modal?.kind === 'maint' && <FormModal title={modal.row ? 'Update maintenance' : 'Add maintenance'} fields={maintFields(null)} initial={modal.row || { odometer: v.odometer }} onClose={() => setModal(null)}

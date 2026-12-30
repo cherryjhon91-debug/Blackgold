@@ -51,6 +51,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 textarea.input { height: auto; min-height: 84px; padding: 11px 13px; resize: vertical; }
 .input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
 .input::placeholder { color: var(--dim); }
+.pw { position: relative; } .pw .input { padding-right: 48px; } .pw button { position: absolute; top: 0; right: 0; width: 44px; height: 100%; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 10px; }
+.pw button:hover { color: var(--text); } .pw button:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; } .pw input::-ms-reveal { display: none; }
 select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1ad' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .form-grid .full { grid-column: 1 / -1; }
 .check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; } .check input { width: 18px; height: 18px; accent-color: var(--gold); }
@@ -595,6 +597,11 @@ button.photo { font: inherit; padding: 0; width: 100%; } button.photo:focus-visi
 .rc-hub { mix-blend-mode: normal; }
 .rc-spin { background: none; -webkit-mask-image: radial-gradient(circle, #000 86%, transparent 99%); mask-image: radial-gradient(circle, #000 86%, transparent 99%); }
 .rc-spin.auto { animation-duration: 0.5s; }
+/* Tyres: the tread and the marks on the side turn with the rim; the rubber's own light and shade stay still */
+.rc-tread { background: linear-gradient(200deg, #4a4b50 12%, #2a2a2d 42%, #0d0c0c 72%); }
+.rc-tread .rc-spin { -webkit-mask-image: none; mask-image: none; }
+.rc-tread b { position: absolute; inset: 0; background: linear-gradient(195deg, transparent 45%, rgba(8, 7, 7, 0.72) 78%); }
+.rc-side { -webkit-mask-image: radial-gradient(closest-side, transparent 92.5%, #000 94%, #000 98%, transparent 99.5%); mask-image: radial-gradient(closest-side, transparent 92.5%, #000 94%, #000 98%, transparent 99.5%); }
 .rc-beam { left: 95.5%; top: 16%; width: 40%; height: 62%; transform-origin: 0 48%; transform: rotate(1.5deg); background: linear-gradient(90deg, rgba(255, 236, 180, 0.5), rgba(255, 236, 180, 0.1) 60%, transparent); }
 .rc-beam.near { left: 71%; top: 3%; width: 70%; height: 98%; transform: rotate(3deg); mix-blend-mode: screen; background: linear-gradient(90deg, rgba(255, 236, 180, 0.05), rgba(255, 236, 180, 0.34) 30%, rgba(255, 236, 180, 0.1) 70%, transparent); }
 /* Opening film: the car comes in from off screen along its lane, grows as it nears, then brakes with a small nose dip */

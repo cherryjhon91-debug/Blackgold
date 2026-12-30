@@ -34,10 +34,17 @@ export const vehicleFields = [
   { name: 'description', label: 'Description for customers', type: 'textarea', full: true }, { name: 'image_file_id', label: 'Car photo for customers (optional — do not put papers here)', type: 'photo', visibility: 'public', full: true },
 ];
 
-// RC photos inside the vehicle form. They are private and are kept with the car's RC under Documents.
-export const rcFields = [
-  { name: 'rc_front_file_id', label: 'RC: front side', tile: 'Front side', type: 'photo' }, { name: 'rc_back_file_id', label: 'RC: back side', tile: 'Back side', type: 'photo' },
-];
+// Front and back photos of every paper inside the vehicle form. They are private and are kept with that paper under Documents.
+// A paper that is not on record yet also asks for its expiry date, so that its alert works. `docs`: the papers the car already has.
+export const PAPERS = ['RC', ...DOC_TYPES.filter((t) => t !== 'RC')].map((type, i) => ({ type, front: `paper${i}_front`, back: `paper${i}_back`, expiry: `paper${i}_expiry` }));
+const EXPIRES = ['Insurance', 'Pollution (PUC)', 'Fitness', 'Permit'];
+export const paperFields = (docs = []) => PAPERS.flatMap(({ type, front, back, expiry }) => {
+  const name = type === 'Other' ? 'Other paper' : type;
+  return [
+    { name: front, label: `${name}: front side`, tile: 'Front side', type: 'photo' }, { name: back, label: `${name}: back side`, tile: 'Back side', type: 'photo' },
+    ...(type === 'RC' || docs.some((d) => d.type === type) ? [] : [{ name: expiry, label: `${name}: expiry date`, type: 'date', full: true, required: EXPIRES.includes(type), show: (v) => !!(v[front] || v[back]) }]),
+  ];
+});
 
 export const docFields = (vehicles, isNew) => [
   ...vehicleField(vehicles), { name: 'type', label: 'Document', type: 'select', options: DOC_TYPES, required: true, default: 'Insurance' }, { name: 'number', label: 'Policy / certificate number' },

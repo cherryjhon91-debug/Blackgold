@@ -155,6 +155,15 @@ export function PhotoInput({ label, value, onChange, visibility = 'private' }) {
 }
 
 /* Schema-driven form. fields: [{ name, label, type, options, required, full, show(values), hint, placeholder }] */
+// A password box with an eye button to show or hide what was typed.
+function PasswordInput(props) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="pw"><input {...props} type={show ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'}><Icon name={show ? 'eyeOff' : 'eye'} size={18} /></button></div>
+  );
+}
+
 export function Field({ f, value, set }) {
   const common = { id: 'f-' + f.name, className: 'input', required: f.required, placeholder: f.placeholder, value: value ?? '', onChange: (e) => set(f.name, e.target.value), disabled: f.disabled };
   let control;
@@ -168,6 +177,7 @@ export function Field({ f, value, set }) {
   } else if (f.type === 'textarea') control = <textarea {...common} rows={f.rows || 3} />;
   else if (f.type === 'checkbox') return <label className={'check' + (f.full ? ' full' : '')} style={{ alignSelf: 'end', height: 44 }}><input type="checkbox" checked={!!value} onChange={(e) => set(f.name, e.target.checked ? 1 : 0)} />{f.label}</label>;
   else if (f.type === 'photo') return <div className={'field' + (f.full ? ' full' : '')}><label>{f.label}</label><div style={{ maxWidth: 150 }}><PhotoInput label={f.tile || 'Upload'} value={value} onChange={(id) => set(f.name, id)} visibility={f.visibility} /></div></div>;
+  else if (f.type === 'password') control = <PasswordInput {...common} autoComplete={f.autoComplete || 'off'} />;
   else control = <input {...common} type={f.type || 'text'} min={f.min} max={f.max} step={f.step} inputMode={f.inputMode || (f.type === 'number' ? 'decimal' : undefined)} autoCapitalize={f.inputMode === 'email' ? 'none' : undefined} autoComplete={f.autoComplete || 'off'} />;
   return (
     <div className={'field' + (f.full ? ' full' : '')}>

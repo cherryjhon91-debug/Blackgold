@@ -5,6 +5,7 @@ import { RealCar } from '../components/CarArt.jsx';
 import { Badge, Empty, Form, Loading, Stat, toast } from '../components/ui.jsx';
 import { SegBar, Sparkline, SERIES } from '../components/charts.jsx';
 import { api, post, token, useData, STAFF_APP } from '../lib/api.js';
+import { loadSeen, unseen, updateSeen } from '../lib/alertsSeen.js';
 import AppDownloads from '../components/AppDownloads.jsx';
 import Desk from './Desk.jsx';
 import Ownership, { OwnershipBoard } from './Ownership.jsx';
@@ -99,7 +100,10 @@ function Shell({ user, onSignOut }) {
     tick(); const t = setInterval(tick, 20000); return () => clearInterval(t);
   }, [pathname]);
   const ctx = useMemo(() => ({ user, can, alerts: alerts || [], reloadAlerts, reloadWa, waOpen, staff: staff || [], tiers: meta?.tiers || [], company: meta?.company || {}, modules: meta?.modules || [] }), [user, alerts, staff, meta, waOpen]);
-  const urgent = (alerts || []).filter((a) => a.severity !== 'info').length;
+  const onAlerts = pathname.split('/')[2] === 'alerts';
+  const [seen, setSeen] = useState(() => loadSeen(user.id));
+  useEffect(() => { if (alerts) setSeen((s) => updateSeen(user.id, s, alerts, onAlerts)); }, [alerts, onAlerts, user.id]);
+  const urgent = onAlerts ? 0 : unseen(alerts || [], seen).length;
   const guard = (perm, el) => (can(perm + '.view') ? el : <Empty icon="shield" title="No access">Your role does not include this section. Ask the owner if you need it.</Empty>);
   return (
     <AdminCtx.Provider value={ctx}>
@@ -123,7 +127,7 @@ function Shell({ user, onSignOut }) {
             <button className="iconbtn only-mobile" onClick={() => setOpen(true)} aria-label="Menu"><Icon name="menu" /></button>
             <span className="mono dim"><span className="date-long">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span className="date-short">{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
             <div className="row">
-              <Link className="iconbtn" to="/admin/alerts" aria-label={`${urgent} alerts`}><Icon name="bell" />{urgent > 0 && <span style={{ position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 8, background: 'var(--crit)' }} />}</Link>
+              <Link className="iconbtn" to="/admin/alerts" aria-label={urgent ? `${urgent} new alerts` : 'Alerts'}><Icon name="bell" />{urgent > 0 && <span style={{ position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 8, background: 'var(--crit)' }} />}</Link>
               <div className="row" style={{ gap: 9 }}><span className="avatar">{initials(user.name)}</span><div className="small" style={{ lineHeight: 1.2 }}><b>{user.name}</b><div className="tiny dim">{user.role}</div></div></div>
               <SignOutButton onSignOut={onSignOut} />
             </div>

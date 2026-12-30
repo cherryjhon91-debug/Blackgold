@@ -84,3 +84,20 @@ export function limit(key, max = 10, windowMs = 15 * 60000) {
   a.push(t);
   attempts.set(key, a);
 }
+
+// Password sign-in: only wrong passwords count, and a correct one clears that person's count, so an office sharing one
+// internet connection is not locked out by normal use. Each rule is [key, wrong tries allowed, minutes].
+export function passwordTries(kind, ip, name, accounts = []) {
+  const own = [`${kind}:${ip}|${String(name).toLowerCase().slice(0, 80)}`, 10, 5];
+  const rules = [own, [`${kind}ip:${ip}`, 50, 15], ...accounts.map((id) => [`${kind}id:${id}`, 30, 15])];
+  const recent = ([key, , min]) => (attempts.get(key) || []).filter((x) => Date.now() - x < min * 60000);
+  for (const r of rules) {
+    const a = recent(r); if (a.length < r[1]) continue;
+    const wait = Math.max(1, Math.ceil((a[a.length - r[1]] + r[2] * 60000 - Date.now()) / 60000));
+    bad(`Too many wrong passwords. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`, 429);
+  }
+  return {
+    wrong() { for (const r of rules) attempts.set(r[0], [...recent(r), Date.now()]); },
+    right() { attempts.delete(own[0]); },
+  };
+}

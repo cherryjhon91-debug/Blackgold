@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, UPLOADS, forgetCols, all, get, run, insert, update, tx, now, localDate, setting, setSetting, phone10, MODULES } from './db.js';
-import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit } from './auth.js';
+import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit, passwordTries } from './auth.js';
 import { mountHr, workDetails } from './hr.js';
 import { mountCarMoney } from './car-money.js';
 import { mountRevenue } from './revenue.js';
@@ -65,12 +65,12 @@ const companyInfo = () => Object.fromEntries(PUBLIC_SETTINGS.map((k) => [k, sett
 // Staff sign in with their email or their mobile number. Both arrive in `email`, so apps already installed keep working.
 const staffByPhone = (p) => all('SELECT * FROM users WHERE active=1 AND phone IS NOT NULL').filter((u) => phone10(u.phone) === p);
 app.post('/api/auth/staff/login', h((req) => {
-  limit('s:' + req.ip);
   const id = String(req.body.email || '').trim(); const p = phone10(id);
   const found = id.includes('@') ? all('SELECT * FROM users WHERE lower(email)=lower(?) AND active=1', id) : /^[+\d\s()-]+$/.test(id) && p.length === 10 ? staffByPhone(p) : [];
-  for (const x of found) limit('su:' + x.id, 30);
+  const tries = passwordTries('s', req.ip, id.includes('@') ? id : p || id, found.map((x) => x.id));
   const u = found.find((x) => checkPassword(req.body.password, x.password_hash));
-  if (!u) bad('Wrong email, mobile number or password', 401);
+  if (!u) { tries.wrong(); bad('Wrong email, mobile number or password', 401); }
+  tries.right();
   if (found.length > 1) bad('This mobile number is on more than one staff account. Please sign in with your email.', 409);
   return { token: sign({ sub: u.id, kind: 'staff' }), user: staffView(u) };
 }));
@@ -88,9 +88,10 @@ app.post('/api/auth/customer/register', h((req) => {
   return { token: sign({ sub: id, kind: 'customer' }), user: customerView(get('SELECT * FROM customers WHERE id=?', id)) };
 }));
 app.post('/api/auth/customer/login', h((req) => {
-  limit('c:' + req.ip);
-  const c = get('SELECT * FROM customers WHERE phone=?', phone10(req.body.phone));
-  if (!c || !checkPassword(req.body.password, c.password_hash)) bad('Wrong mobile number or password', 401);
+  const phone = phone10(req.body.phone); const c = get('SELECT * FROM customers WHERE phone=?', phone);
+  const tries = passwordTries('c', req.ip, phone, c ? [c.id] : []);
+  if (!c || !checkPassword(req.body.password, c.password_hash)) { tries.wrong(); bad('Wrong mobile number or password', 401); }
+  tries.right();
   return { token: sign({ sub: c.id, kind: 'customer' }), user: customerView(c) };
 }));
 app.get('/api/auth/staff/me', staff(), h((req) => req.staff));
