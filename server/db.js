@@ -9,7 +9,7 @@ export const UPLOADS = path.join(DATA, 'uploads');
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA, 'blackgold.db'));
-db.exec('PRAGMA foreign_keys=ON;');
+db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;'); // a backup or maintenance script may hold the file for a moment: wait for it
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS roles(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, permissions TEXT NOT NULL DEFAULT '[]', system INTEGER DEFAULT 0);
@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS hr_docs(id INTEGER PRIMARY KEY, user_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS salary_advances(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, amount INTEGER NOT NULL, mode TEXT, note TEXT, expense_id INTEGER, created_at TEXT);
 CREATE TABLE IF NOT EXISTS payslips(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, month TEXT NOT NULL, status TEXT DEFAULT 'final', net INTEGER NOT NULL, advance_recovery INTEGER DEFAULT 0, detail TEXT NOT NULL, finalised_by INTEGER, paid_on TEXT, mode TEXT, txn_id TEXT, expense_id INTEGER, created_at TEXT, UNIQUE(user_id, month));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS bill_corrections(id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL, user_id INTEGER, user_name TEXT, reason TEXT, changes TEXT NOT NULL, created_at TEXT);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, user_id INTEGER, user_name TEXT, method TEXT, path TEXT, created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_book_vehicle ON bookings(vehicle_id, status);
 CREATE INDEX IF NOT EXISTS ix_pay_booking ON payments(booking_id);

@@ -9,6 +9,7 @@ import { mountHr, workDetails } from './hr.js';
 import { mountCarMoney } from './car-money.js';
 import { mountRevenue } from './revenue.js';
 import { mountScope } from './scope.js';
+import { mountCorrections, correctionsOf, checkKm } from './corrections.js';
 import { mountStaffWork } from './staff-work.js';
 import { mountStaffNotices, noteStaff } from './staff-notices.js';
 import { mountReferrals, checkCode, join, publicProgram, referralBrief, creditBalance, useCredit, releaseCredit, trimCredit, rewardReferral } from './referrals.js';
@@ -45,7 +46,7 @@ app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { req.rawBody =
 app.use(identify);
 app.use((req, res, next) => {
   if (req.staff && req.method !== 'GET') {
-    res.on('finish', () => { if (res.statusCode < 400) insert('audit', { user_id: req.staff.id, user_name: req.staff.name, method: req.method, path: req.path }); });
+    res.on('finish', () => { if (res.statusCode < 400) try { insert('audit', { user_id: req.staff.id, user_name: req.staff.name, method: req.method, path: req.path }); } catch (e) { console.error('Audit entry not saved:', e.message); } });
   }
   next();
 });
@@ -410,6 +411,7 @@ app.get('/api/alerts', staff(), h((req) => alerts(req.staff)));
 mountCarMoney(app);
 mountRevenue(app);
 mountScope(app);
+mountCorrections(app);
 mountStaffWork(app);
 mountStaffNotices(app);
 mountReferrals(app);
@@ -697,7 +699,7 @@ app.get('/api/bookings', staff('bookings.view'), h((req) => {
 app.get('/api/bookings/:id', staff('bookings.view'), h((req) => {
   const b = bookingDetail(req.params.id);
   return { ...b, vehicle: get(`SELECT v.*, ${COVER_SQL} cover_file_id FROM vehicles v WHERE v.id=?`, b.vehicle_id), customer: maskAadhaar(customerView(get('SELECT * FROM customers WHERE id=?', b.customer_id)), req.staff),
-    agreement_terms: setting('agreement_terms'),
+    agreement_terms: setting('agreement_terms'), corrections: correctionsOf(b.id),
     open_damages: all(`SELECT * FROM damages WHERE vehicle_id=? AND status='open'`, b.vehicle_id), company: { ...companyInfo(), gstin: setting('gstin') }, tiers: tiers() };
 }));
 app.post('/api/bookings', staff('bookings.edit'), h((req) => tx(() => {
@@ -818,7 +820,8 @@ app.get('/api/bookings/:id/settlement', staff('bookings.view'), h((req) => {
   const days = rentalDays(b.actual_start_at || b.start_at, at);
   const vehicle = get('SELECT * FROM vehicles WHERE id=?', b.vehicle_id);
   const tier = pickTier(tiers(), days);
-  const end_km = int(req.query.end_km); const allowed = b.km_per_day * days;
+  const end_km = int(req.query.end_km); if (end_km) checkKm(b.start_km || 0, end_km, days);
+  const allowed = b.km_per_day * days;
   const extraKm = end_km ? Math.max(0, end_km - b.start_km - allowed) : 0;
   return { days, planned_days: b.days, tier_name: tier?.name || 'Daily', tier_rate: tierRate(vehicle, tier), agreed_rate: b.rate_per_day, km_allowed: allowed, km_driven: end_km ? end_km - b.start_km : 0,
     extra_km: extraKm, extra_km_charge: extraKm * b.extra_km_rate, paid: b.paid_amount, deposit_held: b.deposit_held };
@@ -828,7 +831,7 @@ app.post('/api/bookings/:id/return', staff('bookings.edit'), h((req) => tx(() =>
   if (b?.status !== 'active') bad('Only a running booking can be returned');
   need(req.body, 'odometer');
   const body = req.body; const at = body.at || now(); const end_km = int(body.odometer);
-  if (end_km < b.start_km) bad(`Odometer cannot be less than the pickup reading (${b.start_km} km)`);
+  checkKm(b.start_km || 0, end_km, rentalDays(b.actual_start_at, at));
   saveInspection(b, 'return', body, req.staff.id);
   // Tolls paid from our FASTag and challans raised during the trip go on the customer's bill.
   if (int(body.fastag_used) > 0) insert('booking_charges', { booking_id: b.id, kind: 'toll', amount: int(body.fastag_used), incurred_on: at.slice(0, 10), note: 'FASTag tolls used during the trip (return check)', user_id: req.staff.id });

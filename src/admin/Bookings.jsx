@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
 import DateFinder from './DateFinder.jsx';
+import CorrectBill, { CorrectionLog } from './CorrectBill.jsx';
 import Icon from '../components/icons.jsx';
 import CarArt from '../components/CarArt.jsx';
 import DamageMap from '../components/DamageMap.jsx';
@@ -224,7 +225,7 @@ export function BookingDetail() {
         {b.agreement ? <button className="btn" onClick={() => setModal('agreement')}><Icon name="file" size={16} />Agreement</button>
           : edit && ['confirmed', 'active'].includes(b.status) && <button className="btn" onClick={() => setModal('sign')}><Icon name="edit" size={16} />Sign agreement</button>}
         {b.status === 'completed' && <button className="btn" onClick={() => setModal('invoice')}><Icon name="printer" size={16} />Invoice</button>}
-        {edit && b.status === 'completed' && <button className="btn" onClick={() => setModal('fix')}><Icon name="edit" size={16} />Correct bill</button>}
+        {edit && b.status === 'completed' && <button className="btn" onClick={() => setModal(can('*') ? 'correct' : 'fix')}><Icon name="edit" size={16} />Correct bill</button>}
         {edit && b.status === 'cancelled' && <button className="btn" onClick={restore}>Restore booking</button>}
         {edit && ['requested', 'confirmed', 'active'].includes(b.status) && <button className="btn danger" onClick={cancel}>Cancel</button>}
       </PageHead>
@@ -246,7 +247,8 @@ export function BookingDetail() {
               <ChargeList charges={b.charges} onRemove={edit || payEdit ? removeCharge : undefined} />
               {b.status === 'completed' && b.balance > 0 && b.charges_amount > 0 && <div className="note row between wrap"><span>{inr(b.balance)} is now pending from {b.customer_name.split(' ')[0]}.</span><a className="btn sm" href={waLink(b.customer_phone, remind)} target="_blank" rel="noreferrer">Ask on WhatsApp</a></div>}
             </div>}
-            <div className="card pad stack"><h3>Payments</h3><PaymentList payments={b.payments} /></div>
+            <div className="card pad stack"><div className="row between"><h3>Payments</h3>{can('*') && b.payments.length > 0 && <button className="btn sm" onClick={() => setModal('correct')}><Icon name="edit" size={14} />Correct</button>}</div><PaymentList payments={b.payments} /></div>
+            {b.corrections?.length > 0 && <CorrectionLog rows={b.corrections} />}
           </div>
           <div className="stack loose">
             <div className="card pad stack"><h3>Bill</h3><Bill b={b} />
@@ -272,6 +274,7 @@ export function BookingDetail() {
         fields={chargeFields}
         onSubmit={async (v) => { await post(`/bookings/${id}/charges`, v); refresh(); toast('Added to the bill'); }} />}
       {modal === 'terms' && <Terms b={b} onClose={() => setModal(null)} onDone={refresh} />}
+      {modal === 'correct' && <CorrectBill b={b} onClose={() => setModal(null)} onDone={refresh} />}
       {modal === 'fix' && <FormModal title="Correct the final bill" onClose={() => setModal(null)} submitLabel="Save bill"
         initial={{ extra_km_charge: b.extra_km_charge, late_charge: b.late_charge, damage_charge: b.damage_charge, fuel_charge: b.fuel_charge, other_charge: b.other_charge, other_charge_note: b.other_charge_note, discount_amount: b.discount_amount }}
         fields={[{ name: 'extra_km_charge', label: 'Extra km charge (₹)', type: 'number', min: 0 }, { name: 'late_charge', label: 'Late charge (₹)', type: 'number', min: 0 }, { name: 'damage_charge', label: 'Damage charge (₹)', type: 'number', min: 0 }, { name: 'fuel_charge', label: 'Fuel charge (₹)', type: 'number', min: 0 },
