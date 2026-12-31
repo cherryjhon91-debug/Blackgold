@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from '../components/icons.jsx';
 import { Modal, toast } from '../components/ui.jsx';
 import { post } from '../lib/api.js';
+import { kmLooksRight } from './kmCheck.js';
 import { inr, num, fmtDateTime, cap } from '../lib/format.js';
 
 const PAY = { rental: 'Rent / charges', deposit: 'Deposit', deposit_refund: 'Deposit refund (paid out)', refund: 'Refund (paid out)' };
@@ -30,6 +31,8 @@ export default function CorrectBill({ b, onClose, onDone }) {
   const save = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
+      const moved = (k) => (n(v[k]) !== n(b[k]) ? n(v[k]) : 0); // only a reading that was changed here is checked
+      if ((done || active) && !(await kmLooksRight(b.id, moved('start_km'), done ? moved('end_km') : 0))) { setBusy(false); return; }
       const body = { reason, payments: changedPay.map((p) => ({ id: p.id, from: p.amount, amount: n(pay[p.id]) })) };
       if (done) Object.assign(body, v); else if (active) body.start_km = v.start_km;
       const r = await post(`/bookings/${b.id}/correct`, body);

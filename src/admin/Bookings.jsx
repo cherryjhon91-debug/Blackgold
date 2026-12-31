@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAdmin, PageHead } from './Admin.jsx';
 import DateFinder from './DateFinder.jsx';
 import CorrectBill, { CorrectionLog } from './CorrectBill.jsx';
+import { kmLooksRight } from './kmCheck.js';
 import Icon from '../components/icons.jsx';
 import CarArt from '../components/CarArt.jsx';
 import DamageMap from '../components/DamageMap.jsx';
@@ -406,7 +407,9 @@ function Handover({ b, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
-    await act(async () => { await post(`/bookings/${b.id}/handover`, { ...inspectionBody(ins), at: new Date().toISOString(), deposit, advance, agreement: ag }); onDone(); }, 'Vehicle handed over');
+    let ok = false;
+    await act(async () => { ok = await kmLooksRight(b.id, Number(ins.odometer), 0); });
+    if (ok) await act(async () => { await post(`/bookings/${b.id}/handover`, { ...inspectionBody(ins), at: new Date().toISOString(), deposit, advance, agreement: ag }); onDone(); }, 'Vehicle handed over');
     setBusy(false);
   };
   return (
@@ -436,6 +439,7 @@ function Return({ b, onClose, onDone }) {
   const toBill = () => act(async () => {
     if (n(ins.odometer) < b.start_km) throw new Error(`Odometer cannot be less than the pickup reading (${num(b.start_km)} km)`);
     const r = await api(`/bookings/${b.id}/settlement?return_at=${at}&end_km=${ins.odometer}`);
+    if (!(await kmLooksRight(b.id, 0, n(ins.odometer)))) return;
     setS(r);
     setBill((x) => ({ ...x, days: r.days, rate_per_day: r.agreed_rate, extra_km_charge: r.extra_km_charge, damage_charge: ins.damages.reduce((t, d) => t + n(d.cost), 0) }));
     setStep(2);

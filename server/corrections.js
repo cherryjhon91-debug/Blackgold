@@ -15,6 +15,17 @@ export function checkKm(from, to, days) {
   if (to - from > MAX_KM_DAY * Math.max(1, days)) bad(`${comma(to)} km means ${comma(to - from)} km driven in ${days} ${days === 1 ? 'day' : 'days'}. Please check the odometer reading. If the pickup reading (${comma(from)} km) is wrong, ask the Owner or the Manager to correct it on the booking.`);
 }
 
+// The same car's trips before and after this one must fit with its readings. This only warns: the other trip may be the wrong one.
+export function kmWarnings(b, start, end) {
+  const at = b.actual_start_at || now(); // not handed over yet: it starts now
+  const trip = (cmp, order, col) => get(`SELECT code, ${col} km FROM bookings WHERE vehicle_id=? AND id!=? AND status IN('active','completed') AND ${col}>0 AND actual_start_at${cmp}? ORDER BY actual_start_at ${order} LIMIT 1`, b.vehicle_id, b.id, at);
+  const out = [];
+  if (start > 0) { const p = trip('<', 'DESC', 'end_km'); if (p && start < p.km) out.push(`Odometer out ${comma(start)} km is less than ${comma(p.km)} km, the reading when this car came back from its earlier trip ${p.code}.`); }
+  const last = Math.max(start || 0, end || 0);
+  if (last > 0) { const n = trip('>', 'ASC', 'start_km'); if (n && last > n.km) out.push(`${end >= (start || 0) ? 'Odometer in' : 'Odometer out'} ${comma(last)} km is more than ${comma(n.km)} km, the reading when this car went out on its next trip ${n.code}.`); }
+  return out;
+}
+
 const PAY = { rental: 'Rent payment', deposit: 'Deposit', deposit_refund: 'Deposit refund', refund: 'Rent refund' };
 const BILL = [['days', 'Days billed', ''], ['rate_per_day', 'Rate per day', 'money'], ['extra_km_charge', 'Extra km charge', 'money'], ['late_charge', 'Late charge', 'money'], ['damage_charge', 'Damage charge', 'money'], ['fuel_charge', 'Fuel charge', 'money'], ['other_charge', 'Other charge', 'money'], ['discount_amount', 'Discount', 'money']];
 const whole = (v, label) => { const n = Number(v); if (!Number.isFinite(n) || n < 0) bad(`${label}: enter 0 or more`); return Math.round(n); };
@@ -23,6 +34,10 @@ const given = (v) => v !== undefined && v !== null && v !== '';
 export const correctionsOf = (id) => all('SELECT id, user_name, reason, changes, created_at FROM bill_corrections WHERE booking_id=? ORDER BY id DESC', id).map((r) => ({ ...r, changes: JSON.parse(r.changes) }));
 
 export function mountCorrections(app) {
+  app.get('/api/bookings/:id/km-check', staff('bookings.view'), h((req) => {
+    const b = get('SELECT * FROM bookings WHERE id=?', req.params.id); if (!b) bad('Booking not found', 404);
+    return { warnings: kmWarnings(b, Number(req.query.start_km) || 0, Number(req.query.end_km) || 0) };
+  }));
   app.post('/api/bookings/:id/correct', staff('*'), h((req) => tx(() => {
     const b = get('SELECT * FROM bookings WHERE id=?', req.params.id); if (!b) bad('Booking not found', 404);
     const body = req.body; const reason = String(body.reason || '').trim().slice(0, 300); if (!reason) bad('Write the reason for this correction');
