@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, UPLOADS, forgetCols, all, get, run, insert, update, tx, now, localDate, setting, setSetting, phone10, MODULES } from './db.js';
 import { HttpError, bad, hashPassword, checkPassword, sign, identify, staff, customer, staffView, customerView, hasPerm, limit, passwordTries } from './auth.js';
-import { mountHr, workDetails } from './hr.js';
+import { mountHr, workDetails, giveEmpCode, giveMissingEmpCodes } from './hr.js';
 import { mountCarMoney } from './car-money.js';
 import { mountRevenue } from './revenue.js';
 import { mountScope } from './scope.js';
@@ -30,6 +30,7 @@ const sharp = await import('sharp').then((m) => m.default).catch(() => null);
 const THUMBS = path.join(UPLOADS, '.thumbs'); const THUMB_W = [320, 480, 640, 800, 960, 1280];
 
 ensureBase();
+giveMissingEmpCodes();
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback'); // Caddy runs on this machine: use the visitor's own address, or everyone shares one sign-in limit
@@ -96,9 +97,13 @@ app.post('/api/auth/customer/login', h((req) => {
   return { token: sign({ sub: c.id, kind: 'customer' }), user: customerView(c) };
 }));
 app.get('/api/auth/staff/me', staff(), h((req) => req.staff));
+// My profile: each person sees only their own details. The Owner or the Manager changes them in Team & Roles.
+app.get('/api/auth/staff/profile', staff(), h((req) => get('SELECT u.name,u.phone,u.photo_file_id,u.joined_on,p.emp_code FROM users u LEFT JOIN hr_profiles p ON p.user_id=u.id WHERE u.id=?', req.staff.id)));
 app.put('/api/auth/staff/password', staff(), h((req) => {
   const u = get('SELECT * FROM users WHERE id=?', req.staff.id);
-  if (!checkPassword(req.body.current, u.password_hash)) bad('Current password is wrong');
+  const tries = passwordTries('change', req.ip, u.id);
+  if (!checkPassword(req.body.current, u.password_hash)) { tries.wrong(); bad('Current password is wrong'); }
+  tries.right();
   if (String(req.body.next || '').length < 8) bad('New password must be at least 8 characters');
   update('users', u.id, { password_hash: hashPassword(req.body.next) });
 }));
@@ -911,7 +916,7 @@ app.put('/api/tasks/:id', staff(), h((req) => {
 app.delete('/api/tasks/:id', staff('tasks.edit'), h((req) => { run('DELETE FROM tasks WHERE id=?', req.params.id); }));
 
 /* ───────── Team, roles, pricing, settings ───────── */
-app.get('/api/users', staff('team.view'), h(() => all('SELECT u.id,u.name,u.email,u.phone,u.role_id,u.active,u.created_at,u.id_type,u.id_number,u.id_front_file_id,u.id_back_file_id,u.photo_file_id,u.address,u.joined_on,u.emergency_phone, hp.shift_start,hp.shift_end,hp.work_address,hp.work_site_id, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id LEFT JOIN hr_profiles hp ON hp.user_id=u.id ORDER BY u.active DESC, u.name')));
+app.get('/api/users', staff('team.view'), h(() => all('SELECT u.id,u.name,u.email,u.phone,u.role_id,u.active,u.created_at,u.id_type,u.id_number,u.id_front_file_id,u.id_back_file_id,u.photo_file_id,u.address,u.joined_on,u.emergency_phone, hp.emp_code,hp.shift_start,hp.shift_end,hp.work_address,hp.work_site_id, r.name role FROM users u LEFT JOIN roles r ON r.id=u.role_id LEFT JOIN hr_profiles hp ON hp.user_id=u.id ORDER BY u.active DESC, u.name')));
 // The mobile number is a sign-in name too, so it must be complete and belong to one active person only.
 function staffMobile(value, id = 0) {
   if (!String(value || '').trim()) return null;
@@ -929,7 +934,7 @@ app.post('/api/users', staff('team.edit'), h((req) => {
   const saveWork = workDetails(req);
   return tx(() => {
     const id = insert('users', { name: req.body.name, email: req.body.email.trim(), phone, role_id: req.body.role_id, password_hash: hashPassword(req.body.password), ...staffProof(req.body) });
-    saveWork(id); return { id };
+    saveWork(id); return { id, emp_code: giveEmpCode(id) };
   });
 }));
 const staffProof = (v) => ({ id_type: v.id_type, id_number: v.id_number, id_front_file_id: v.id_front_file_id, id_back_file_id: v.id_back_file_id, photo_file_id: v.photo_file_id, address: v.address, joined_on: v.joined_on, emergency_phone: v.emergency_phone });

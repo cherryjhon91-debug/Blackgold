@@ -29,6 +29,7 @@ import StaffWork from './StaffWork.jsx';
 import StaffNotices from './StaffNotices.jsx';
 import Referrals from './Referrals.jsx';
 import Hr, { EmployeeDetail } from './Hr.jsx';
+import Profile from './Profile.jsx';
 import { MyAttendance, PunchBar, SignOutButton } from './Punch.jsx';
 
 const AdminCtx = createContext(null);
@@ -40,7 +41,7 @@ const NAV = [
   ['Fleet', [['fleet', 'Vehicles', 'car', 'fleet'], ['ownership', 'Own & attached cars', 'key', 'fleet'], ['locations', 'Locations', 'pin', 'fleet'], ['tracking', 'Live tracking', 'pin', 'fleet'], ['maintenance', 'Maintenance', 'wrench', 'maintenance'], ['documents', 'Documents', 'file', 'documents']]],
   ['Money', [['revenue', 'Total Business', 'wallet', 'payments'], ['scope', 'Business Scope', 'trend', 'payments'], ['expenses', 'Expenses', 'receipt', 'expenses'], ['loans', 'Loans & EMI', 'bank', 'loans'], ['car-profit', 'Car profit', 'chart', 'analytics']]],
   ['Growth', [['marketing', 'Marketing', 'megaphone', 'marketing'], ['referrals', 'Referrals', 'gift', 'customers'], ['analytics', 'Analytics', 'chart', 'analytics']]],
-  ['People', [['me', 'My attendance', 'clock', null], ['work', 'Employee work', 'check', 'work'], ['hr', 'HR & Payroll', 'id', 'hr']]],
+  ['People', [['profile', 'My profile', 'user', null], ['me', 'My attendance', 'clock', null], ['work', 'Employee work', 'check', 'work'], ['hr', 'HR & Payroll', 'id', 'hr']]],
   ['Workspace', [['tasks', 'Tasks', 'tasks', null], ['team', 'Team & Roles', 'shield', 'team'], ['pricing', 'Pricing', 'tag', 'pricing'], ['api', 'API Dashboard', 'plug', 'settings'], ['settings', 'Admin Settings', 'settings', 'settings']]],
 ];
 
@@ -128,7 +129,7 @@ function Shell({ user, onSignOut }) {
             <span className="mono dim"><span className="date-long">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span className="date-short">{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
             <div className="row">
               <Link className="iconbtn" to="/admin/alerts" aria-label={urgent ? `${urgent} new alerts` : 'Alerts'}><Icon name="bell" />{urgent > 0 && <span style={{ position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 8, background: 'var(--crit)' }} />}</Link>
-              <div className="row" style={{ gap: 9 }}><span className="avatar">{initials(user.name)}</span><div className="small" style={{ lineHeight: 1.2 }}><b>{user.name}</b><div className="tiny dim">{user.role}</div></div></div>
+              <Link to="/admin/profile" title="My profile" className="row" style={{ gap: 9 }}><span className="avatar">{initials(user.name)}</span><div className="small" style={{ lineHeight: 1.2 }}><b>{user.name}</b><div className="tiny dim">{user.role}</div></div></Link>
               <SignOutButton onSignOut={onSignOut} />
             </div>
           </header>
@@ -162,6 +163,7 @@ function Shell({ user, onSignOut }) {
               <Route path="referrals" element={guard('customers', <Referrals />)} />
               <Route path="analytics" element={guard('analytics', <Analytics />)} />
               <Route path="tasks" element={<Tasks />} />
+              <Route path="profile" element={<Profile />} />
               <Route path="me" element={<MyAttendance company={meta?.company || {}} />} />
               <Route path="hr" element={guard('hr', <Hr />)} />
               <Route path="hr/:id" element={guard('hr', <EmployeeDetail />)} />

@@ -33,7 +33,7 @@ export default function StaffWork() {
         <label className="field"><span className="small muted">One date</span><input className="input" type="date" style={{ width: 150 }} value={from === to ? from : ''} onChange={(e) => e.target.value && set({ from: e.target.value, to: e.target.value })} /></label>
         <label className="field"><span className="small muted">From</span><input className="input" type="date" style={{ width: 150 }} value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value })} /></label>
         <label className="field"><span className="small muted">To</span><input className="input" type="date" style={{ width: 150 }} value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value })} /></label>
-        <label className="field"><span className="small muted">Employee</span><select className="input" style={{ width: 230 }} value={user} onChange={(e) => set({ user: e.target.value })}><option value="">All employees</option>{data?.list.map((u) => <option key={u.id} value={u.id}>{u.name}{u.role && u.role !== u.name ? ` · ${u.role}` : ''}</option>)}</select></label>
+        <label className="field"><span className="small muted">Employee</span><select className="input" style={{ width: 230 }} value={user} onChange={(e) => set({ user: e.target.value })}><option value="">All employees</option>{data?.list.map((u) => <option key={u.id} value={u.id}>{u.emp_code ? `${u.emp_code} · ` : ''}{u.name}{u.role && u.role !== u.name ? ` · ${u.role}` : ''}</option>)}</select></label>
       </div>
     </div>
   );
@@ -64,9 +64,9 @@ export default function StaffWork() {
           {people.length > 1 && <div className="card pad stack"><h3>Work by employee</h3><BarChart data={people.slice(0, 12).map((p) => ({ ...p, label: p.name.split(' ')[0] }))} fmt={(v) => (Number.isInteger(v) ? num(v) : '')} height={220} series={[{ key: 'bookings', label: 'Bookings made', color: SERIES[0] }, { key: 'handovers', label: 'Handed over', color: SERIES[1] }, { key: 'returns', label: 'Taken back', color: SERIES[2] }]} /></div>}
           <div className="card">
             <div className="card-head wrap"><div><h3>Employee wise</h3>{!user && <p className="small muted">Click an employee to see only their work.</p>}</div>
-              <ExportButton name={file} rows={people} cols={[['Employee', 'name'], ['Role', 'role'], ['Period', () => title], ...WORK, ['Last active', (p) => (p.last_seen ? fmtDateTime(p.last_seen) : 'Never')]]} /></div>
+              <ExportButton name={file} rows={people} cols={[['Employee ID', 'emp_code'], ['Employee', 'name'], ['Role', 'role'], ['Period', () => title], ...WORK, ['Last active', (p) => (p.last_seen ? fmtDateTime(p.last_seen) : 'Never')]]} /></div>
             <Table rows={people} onRow={user ? undefined : (p) => set({ user: String(p.id) })} empty={<Empty icon="users" title="No employees" />} columns={[
-              { label: 'Employee', render: (p) => <><b>{p.name}</b><div className="small muted">{p.role || '—'}{p.active ? '' : ' · no longer active'}</div></>, nowrap: true }, ...workCols,
+              { label: 'Employee', render: (p) => <><b>{p.name}</b><div className="small muted">{p.emp_code ? `ID ${p.emp_code} · ` : ''}{p.role || '—'}{p.active ? '' : ' · no longer active'}</div></>, nowrap: true }, ...workCols,
               { label: 'Last active', right: true, nowrap: true, render: (p) => <span className="small">{p.last_seen ? ago(p.last_seen) : 'Never'}</span> }]} />
           </div></>}
 

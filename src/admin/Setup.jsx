@@ -38,6 +38,7 @@ export function Team() {
       <div style={{ marginTop: 16 }}>
         {tab === 'people' ? (
           <div className="card"><Table rows={users} onRow={edit ? (u) => setModal({ kind: 'user', row: u }) : undefined} columns={[
+            { label: 'Employee ID', render: (u) => <b className="num">{u.emp_code || '—'}</b> },
             { label: 'Person', render: (u) => <span className="row"><span className="avatar">{initials(u.name)}</span><span><b>{u.name}</b>{u.id === user.id && <span className="dim"> (you)</span>}<div className="small muted">{u.email}</div></span></span> },
             { label: 'Role', render: (u) => <Badge tone="gold">{u.role}</Badge> }, { label: 'Mobile', render: (u) => u.phone || <span className="dim">Not added: signs in by email only</span> }, { label: 'Status', render: (u) => <Badge tone={u.active ? 'good' : 'crit'}>{u.active ? 'Active' : 'Disabled'}</Badge> }, { label: 'Added', render: (u) => fmtDate(u.created_at) }]} /></div>
         ) : (
@@ -56,8 +57,8 @@ export function Team() {
           </div>
         )}
       </div>
-      {modal?.kind === 'user' && <FormModal title={modal.row ? `Edit ${modal.row.name}` : 'Add team member'} fields={userFields(!modal.row)} initial={modal.row} onClose={() => setModal(null)}
-        onSubmit={async (v) => { modal.row ? await put(`/users/${modal.row.id}`, v) : await post('/users', v); done('Team member saved'); }} />}
+      {modal?.kind === 'user' && <FormModal title={modal.row ? `Edit ${modal.row.name}${modal.row.emp_code ? ` · ID ${modal.row.emp_code}` : ''}` : 'Add team member'} fields={userFields(!modal.row)} initial={modal.row} onClose={() => setModal(null)}
+        onSubmit={async (v) => { const r = modal.row ? await put(`/users/${modal.row.id}`, v) : await post('/users', v); done(modal.row ? 'Team member saved' : `${v.name} added. Employee ID ${r.emp_code}`); }} />}
       {modal?.kind === 'role' && <RoleModal role={modal.row} modules={modules} onClose={() => setModal(null)} onDone={done} />}
     </>
   );

@@ -20,8 +20,8 @@ export function mountStaffWork(app) {
       LEFT JOIN bookings b ON b.id=e.booking_id LEFT JOIN customers c ON c.id=b.customer_id LEFT JOIN vehicles v ON v.id=b.vehicle_id
       WHERE ${ist('e.at')} BETWEEN ? AND ? ORDER BY e.at DESC, e.kind, e.ref DESC`, ...range);
 
-    const people = new Map(all(`SELECT u.id, u.name, u.active, r.name role, (SELECT MAX(created_at) FROM audit a WHERE a.user_id=u.id) last_seen FROM users u LEFT JOIN roles r ON r.id=u.role_id ORDER BY u.name`).map((u) => [u.id, { ...u, ...blank() }]));
-    const list = [...people.values()].map(({ id, name, role }) => ({ id, name, role }));
+    const people = new Map(all(`SELECT u.id, u.name, u.active, p.emp_code, r.name role, (SELECT MAX(created_at) FROM audit a WHERE a.user_id=u.id) last_seen FROM users u LEFT JOIN roles r ON r.id=u.role_id LEFT JOIN hr_profiles p ON p.user_id=u.id ORDER BY u.name`).map((u) => [u.id, { ...u, ...blank() }]));
+    const list = [...people.values()].map(({ id, name, role, emp_code }) => ({ id, name, role, emp_code }));
     const online = blank(); const totals = blank(); const days = new Map(); const entries = [];
     const add = (row, e) => {
       if (FIELD[e.kind]) row[FIELD[e.kind]]++; else row[e.kind === 'refund' ? 'refunded' : 'collected'] += e.amount;

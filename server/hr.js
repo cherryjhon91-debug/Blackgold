@@ -53,6 +53,23 @@ const view = (req, e) => (hasPerm(req.staff, 'hr.edit') ? e : masked(e));
 // HR staff cannot change their own attendance, leave or pay: that is for the owner or a manager.
 const notSelf = (req, id) => { if (Number(id) === req.staff.id && !req.staff.perms.includes('*')) bad('You cannot change your own HR records. Ask the owner or a manager.', 403); };
 
+/* ───────── Employee IDs ───────── */
+// Every person gets the next 4-digit number. The last number given is remembered, so an ID is never given out twice.
+export function giveEmpCode(userId) {
+  const row = get('SELECT id, emp_code FROM hr_profiles WHERE user_id=?', userId);
+  if (row?.emp_code) return row.emp_code;
+  let n = int(setting('hr_last_emp_code')) || 1000;
+  do n++; while (get('SELECT 1 FROM hr_profiles WHERE emp_code=?', String(n)));
+  if (n > 9999) bad('All 4-digit employee IDs are used up');
+  update('hr_profiles', row?.id || insert('hr_profiles', { user_id: userId }), { emp_code: String(n) });
+  setSetting('hr_last_emp_code', String(n));
+  return String(n);
+}
+// At start: anyone who still has no ID gets one, in the order they were added.
+export const giveMissingEmpCodes = () => tx(() => {
+  for (const u of all(`SELECT u.id FROM users u LEFT JOIN hr_profiles p ON p.user_id=u.id WHERE COALESCE(p.emp_code,'')='' ORDER BY u.id`)) giveEmpCode(u.id);
+});
+
 /* ───────── Attendance calculation ───────── */
 function context(from, to, R = rules()) {
   const by = (rows) => { const m = new Map(); for (const r of rows) { if (!m.has(r.user_id)) m.set(r.user_id, []); m.get(r.user_id).push(r); } return m; };
@@ -234,6 +251,11 @@ export function mountHr(app) {
     const e = employee(req.params.id); notSelf(req, e.id); const b = req.body; const v = {};
     for (const k of [...PROFILE, ...BANK]) if (b[k] !== undefined) v[k] = text(b[k]);
     for (const k of PAY) if (b[k] !== undefined) { v[k] = int(b[k]); if (v[k] < 0) bad('Amounts cannot be negative'); }
+    if (v.emp_code !== undefined && v.emp_code !== e.emp_code) {
+      if (!/^[1-9]\d{3}$/.test(v.emp_code)) bad('The employee ID must be a 4-digit number, like 1001');
+      const other = get('SELECT u.name FROM hr_profiles p JOIN users u ON u.id=p.user_id WHERE p.emp_code=? AND p.user_id<>?', v.emp_code, e.id);
+      if (other) bad(`${other.name} already has employee ID ${v.emp_code}`);
+    }
     for (const k of ['shift_start', 'shift_end']) if (v[k] && !isTime(v[k])) bad('Enter the shift time as HH:MM');
     if (v.exit_date && !isDate(v.exit_date)) bad('Check the last working day');
     if (b.joined_on && !isDate(b.joined_on)) bad('Check the joining date');
