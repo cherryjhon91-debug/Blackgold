@@ -22,8 +22,7 @@ export default function Profile() {
         <div className="card pad stack loose">
           {error ? <div className="error" role="alert">{error}</div> : !p ? <Loading /> : <>
             <div className="profile-photo">{p.photo_file_id ? <img src={fileUrl(p.photo_file_id, 320)} alt={p.name} /> : <span>{initials(p.name)}</span>}</div>
-            <KV items={[['Full name', p.name], ['Date of joining', p.joined_on ? fmtDate(p.joined_on) : none], ['Employee ID', p.emp_code || none], ['Mobile number', p.phone || none]]} />
-            <p className="small muted">If anything here is wrong, ask the Owner or the Manager to correct it.</p></>}
+            <KV items={[['Full name', p.name], ['Date of joining', p.joined_on ? fmtDate(p.joined_on) : none], ['Employee ID', p.emp_code || none], ['Mobile number', p.phone || none]]} /></>}
         </div>
         <div className="card pad stack">
           <h3>Change password</h3>
