@@ -1,4 +1,4 @@
-// Work attendance for every employee: check in / check out with a live photo and the GPS location, and "My attendance".
+// Work attendance for every employee: punch in / punch out with a live photo and the GPS location, and "My attendance".
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -30,7 +30,7 @@ export function MonthPicker({ value, onChange }) {
   );
 }
 
-/* ───────── Check in / check out ───────── */
+/* ───────── Punch in / punch out ───────── */
 const locate = () => new Promise((resolve, reject) => {
   if (!navigator.geolocation) { reject(new Error('This device cannot give its location')); return; }
   const ok = (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) });
@@ -69,10 +69,10 @@ export function PunchModal({ action, onClose, onDone }) {
     try {
       const file_id = await uploadFile(shot.file, 'hr');
       await post('/hr/me/punch', { action, file_id, live: shot.live, ...pos });
-      toast(action === 'in' ? 'Checked in. Have a good day!' : 'Checked out'); window.dispatchEvent(new Event('bg-punch')); onDone?.(); onClose();
+      toast(action === 'in' ? 'Punched in. Have a good day!' : 'Punched out'); window.dispatchEvent(new Event('bg-punch')); onDone?.(); onClose();
     } catch (e) { setErr(e.message); setBusy(false); }
   };
-  const word = action === 'in' ? 'Check in' : 'Check out';
+  const word = action === 'in' ? 'Punch in' : 'Punch out';
   return (
     <Modal title={word} size="sm" onClose={onClose} footer={shot
       ? <><button className="btn ghost" onClick={() => { setReady(false); setShot(null); }} disabled={busy}>Retake</button><button className="btn primary" onClick={send} disabled={busy || !pos}>{busy ? 'Saving…' : pos ? word : 'Waiting for location…'}</button></>
@@ -101,29 +101,29 @@ function PunchCard({ t, setAction }) {
     <div className="punch-bar card">
       <span className="stat" style={{ padding: 0 }}><span className="ic"><Icon name="clock" size={16} /></span></span>
       <div className="grow">
-        <b>{t.open ? `Checked in at ${fmtTime(t.open.in_at)}${old ? ', ' + fmtDay(t.open.date) : ''}` : rec?.out_at ? 'Done for today' : t.off ? 'Today is your day off' : 'You have not checked in yet'}</b>
-        <div className="small muted">{t.open ? 'Check out when you finish work.' : rec?.out_at ? `${fmtTime(rec.in_at)} to ${fmtTime(rec.out_at)} · ${fmtHours(t.day.hours)}` : `Shift ${fmtTime(`${t.date}T${t.shift_start}:00+05:30`)} to ${fmtTime(`${t.date}T${t.shift_end}:00+05:30`)}`}</div>
+        <b>{t.open ? `Punched in at ${fmtTime(t.open.in_at)}${old ? ', ' + fmtDay(t.open.date) : ''}` : rec?.out_at ? 'Done for today' : t.off ? 'Today is your day off' : 'You have not punched in yet'}</b>
+        <div className="small muted">{t.open ? 'Punch out when you finish work.' : rec?.out_at ? `${fmtTime(rec.in_at)} to ${fmtTime(rec.out_at)} · ${fmtHours(t.day.hours)}` : `Shift ${fmtTime(`${t.date}T${t.shift_start}:00+05:30`)} to ${fmtTime(`${t.date}T${t.shift_end}:00+05:30`)}`}</div>
       </div>
-      {t.open && <button className={'btn' + (old ? '' : ' primary')} onClick={() => setAction('out')}><Icon name="logout" size={16} />Check out</button>}
-      {t.can_in && <button className={'btn' + (t.off ? '' : ' primary')} onClick={() => setAction('in')}><Icon name="camera" size={16} />Check in</button>}
+      {t.open && <button className={'btn' + (old ? '' : ' primary')} onClick={() => setAction('out')}><Icon name="logout" size={16} />Punch out</button>}
+      {t.can_in && <button className={'btn' + (t.off ? '' : ' primary')} onClick={() => setAction('in')}><Icon name="camera" size={16} />Punch in</button>}
     </div>
   );
 }
-// Shown above every admin page until the employee has checked in, and on the first pages while they are at work.
+// Shown above every admin page until the employee has punched in, and on the first pages while they are at work.
 export function PunchBar({ pathname }) {
   const t = useToday(); const [action, setAction] = useState(null);
   const home = ['/admin', '/admin/', '/admin/desk'].includes(pathname);
   const show = t?.track && pathname !== '/admin/me' && ((t.can_in && !t.off && !t.open) || (home && t.open));
   return <>{show && <PunchCard t={t} setAction={setAction} />}{action && <PunchModal action={action} onClose={() => setAction(null)} />}</>;
 }
-// Signing out of the app is not the same as finishing work, so somebody still checked in is asked.
+// Signing out of the app is not the same as finishing work, so somebody still punched in is asked.
 export function SignOutButton({ onSignOut }) {
   const [ask, setAsk] = useState('');
   const click = async () => { const t = await api('/hr/me/today').catch(() => null); if (t?.track && t.open) setAsk('ask'); else onSignOut(); };
   return (
     <>
       <button className="iconbtn" onClick={click} aria-label="Sign out" title="Sign out"><Icon name="logout" /></button>
-      {ask === 'ask' && <Modal title="Finished work?" size="sm" onClose={() => setAsk('')} footer={<><button className="btn ghost" onClick={onSignOut}>Only sign out</button><button className="btn primary" onClick={() => setAsk('punch')}>Check out from work</button></>}><p className="muted">You are still checked in. Check out with your photo and location if your work day is over.</p></Modal>}
+      {ask === 'ask' && <Modal title="Finished work?" size="sm" onClose={() => setAsk('')} footer={<><button className="btn ghost" onClick={onSignOut}>Only sign out</button><button className="btn primary" onClick={() => setAsk('punch')}>Punch out from work</button></>}><p className="muted">You are still punched in. Punch out with your photo and location if your work day is over.</p></Modal>}
       {ask === 'punch' && <PunchModal action="out" onClose={() => setAsk('')} onDone={onSignOut} />}
     </>
   );
@@ -134,13 +134,13 @@ export function MiniMap({ rec }) {
   const box = useRef(null);
   useEffect(() => {
     const m = L.map(box.current, { zoomControl: false, scrollWheelZoom: false }); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-    const pts = ['in', 'out'].filter((s) => rec[s + '_lat'] !== null).map((s) => { const p = [rec[s + '_lat'], rec[s + '_lng']]; L.circleMarker(p, { radius: 8, color: '#0b0b0d', weight: 2, fillColor: s === 'in' ? '#53c556' : '#d9b23a', fillOpacity: 1 }).bindTooltip(s === 'in' ? 'Check-in' : 'Check-out', { permanent: true, direction: 'right', offset: [8, 0] }).addTo(m); return p; });
+    const pts = ['in', 'out'].filter((s) => rec[s + '_lat'] !== null).map((s) => { const p = [rec[s + '_lat'], rec[s + '_lng']]; L.circleMarker(p, { radius: 8, color: '#0b0b0d', weight: 2, fillColor: s === 'in' ? '#53c556' : '#d9b23a', fillOpacity: 1 }).bindTooltip(s === 'in' ? 'Punch-in' : 'Punch-out', { permanent: true, direction: 'right', offset: [8, 0] }).addTo(m); return p; });
     m.fitBounds(pts, { padding: [40, 40], maxZoom: 16 }); return () => m.remove();
   }, [rec]);
   return <div ref={box} style={{ height: 190, borderRadius: 12, isolation: 'isolate' }} />;
 }
 export function PunchProof({ rec, side }) {
-  const v = (k) => rec?.[side + '_' + k]; const name = side === 'in' ? 'Check-in' : 'Check-out';
+  const v = (k) => rec?.[side + '_' + k]; const name = side === 'in' ? 'Punch-in' : 'Punch-out';
   if (!v('at')) return <div className="punch-proof empty-proof"><span className="dim small">No {name.toLowerCase()}</span></div>;
   return (
     <div className="punch-proof">
@@ -166,7 +166,7 @@ export function Calendar({ days, onDay }) {
         <button key={d.date} className={'day ' + CODES[d.code][1] + (d.date === today() ? ' now' : '')} disabled={['future', 'na'].includes(d.code)} onClick={() => onDay(d)}>
           <b>{Number(d.date.slice(8))}</b><span>{d.holiday || (d.open ? 'Working' : CODES[d.code][0])}</span>
           {d.rec?.in_at && <small>{fmtTime(d.rec.in_at)}{d.rec.out_at ? ' – ' + fmtTime(d.rec.out_at) : ''}</small>}
-          {(d.late > 0 || (d.missed_out && !d.manual)) && <small className="warn">{d.missed_out && !d.manual ? 'No check-out' : 'Late'}</small>}
+          {(d.late > 0 || (d.missed_out && !d.manual)) && <small className="warn">{d.missed_out && !d.manual ? 'No punch-out' : 'Late'}</small>}
         </button>
       ))}
     </div>
@@ -175,7 +175,7 @@ export function Calendar({ days, onDay }) {
 export const SummaryStats = ({ s, balance }) => (
   <div className="grid g4">
     <Stat icon="check" label="Days present" value={s.present} sub={`${s.hours} hours worked`} />
-    <Stat icon="x" label="Days absent" value={s.absent} sub={`${s.late} late · ${s.missed_out} without check-out`} tone={s.absent ? 'crit' : ''} />
+    <Stat icon="x" label="Days absent" value={s.absent} sub={`${s.late} late · ${s.missed_out} without punch-out`} tone={s.absent ? 'crit' : ''} />
     <Stat icon="calendar" label="Leave" value={s.paid_leave + s.unpaid_leave} sub={`${s.paid_leave} paid · ${s.unpaid_leave} unpaid${balance ? ` · ${balance.left} of ${balance.quota} left this year` : ''}`} />
     <Stat icon="wallet" label="Days paid" value={`${s.payable} / ${s.days}`} sub={`${s.off} weekly off · ${s.holiday} holiday${s.extra ? ` · ${s.extra} extra worked` : ''}${s.before ? ` · ${s.before} before records` : ''}`} />
   </div>
@@ -186,7 +186,7 @@ export function DayModal({ d, name, onClose, children }) {
     <Modal title={`${name ? name + ' · ' : ''}${fmtDate(d.date)}`} onClose={onClose}>
       <div className="stack">
         <div className="row wrap"><DayBadge d={d} />{d.late > 0 && <Badge tone="warn">{d.late} min late</Badge>}{d.hours !== null && <span className="small muted">{fmtHours(d.hours)} worked</span>}{d.extra > 0 && <Badge tone="gold">Worked on a day off</Badge>}</div>
-        {rec?.in_at || rec?.out_at ? <div className="grid g2 keep2"><PunchProof rec={rec} side="in" /><PunchProof rec={rec} side="out" /></div> : <p className="muted small">No check-in on this day.</p>}
+        {rec?.in_at || rec?.out_at ? <div className="grid g2 keep2"><PunchProof rec={rec} side="in" /><PunchProof rec={rec} side="out" /></div> : <p className="muted small">No punch-in on this day.</p>}
         {mapped && <MiniMap rec={rec} />}
         {rec?.note && <div className="note small">{rec.note}</div>}
         {children}
@@ -230,7 +230,7 @@ export function MyAttendance({ company }) {
   const withdraw = async (l) => { if (await confirmBox('Withdraw this leave request?', { yes: 'Withdraw' })) act(async () => { await del(`/hr/me/leaves/${l.id}`); reload(); }, 'Request withdrawn'); };
   return (
     <>
-      <PageHead title="My attendance" sub="Your check-ins, leave and payslips."><button className="btn" onClick={() => setModal('leave')}><Icon name="calendar" size={16} />Ask for leave</button></PageHead>
+      <PageHead title="My attendance" sub="Your punch-ins, leave and payslips."><button className="btn" onClick={() => setModal('leave')}><Icon name="calendar" size={16} />Ask for leave</button></PageHead>
       <div className="stack loose">
         {t.track ? <PunchCard t={t} setAction={setAction} /> : <div className="note">Attendance is not kept for your account.</div>}
         {e.track === 1 && <>

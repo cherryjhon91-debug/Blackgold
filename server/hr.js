@@ -1,4 +1,4 @@
-// HR: employee profiles, attendance (selfie + GPS at check-in and check-out), leave, holidays, payroll and payslips.
+// HR: employee profiles, attendance (selfie + GPS at punch-in and punch-out), leave, holidays, payroll and payslips.
 // All day and shift arithmetic is in Indian time, whatever clock the server runs on.
 import { all, get, run, insert, update, tx, now, setting, setSetting, cols, forgetCols } from './db.js';
 import { bad, staff, hasPerm } from './auth.js';
@@ -76,7 +76,7 @@ function context(from, to, R = rules()) {
   return { R, today: istDate(), att: new Map(all('SELECT * FROM attendance WHERE date>=? AND date<=?', from, to).map((a) => [a.user_id + '|' + a.date, a])),
     leaves: by(all(`SELECT * FROM leaves WHERE status='approved' AND from_date<=? AND to_date>=?`, to, from)), holidays: new Map(all('SELECT * FROM hr_holidays WHERE date>=? AND date<=?', from, to).map((x) => [x.date, x.name])) };
 }
-const OPEN_FOR = 18 * 36e5; // a check-in without a check-out counts as "still working" for this long
+const OPEN_FOR = 18 * 36e5; // a punch-in without a punch-out counts as "still working" for this long
 
 // One employee, one day. work/leave/absent are parts of a day (0, 0.5 or 1) and pay is how much of the day is paid.
 export function dayOf(e, date, C) {
@@ -96,7 +96,7 @@ export function dayOf(e, date, C) {
     const set = { present: ['P', 1, 0, 0, 1], half: ['HD', 0.5, 0, 0.5, 0.5], absent: ['A', 0, 0, 1, 0], off: ['WO', 0, 0, 0, 1], paid_leave: ['L', 0, 1, 0, 1], unpaid_leave: ['UL', 0, 1, 0, 0] }[a.status];
     return { ...d, code: set[0], work: set[1], leave: set[2], absent: set[3], pay: set[4], leave_paid: a.status === 'paid_leave' };
   }
-  // No check-out (yet): the day counts as worked, and a forgotten check-out is listed for HR to correct.
+  // No punch-out (yet): the day counts as worked, and a forgotten punch-out is listed for HR to correct.
   const work = !a?.in_at ? 0 : d.hours === null ? 1 : d.hours >= Number(C.R.hr_full_hours) ? 1 : d.hours >= Number(C.R.hr_half_hours) ? 0.5 : 0;
   if (d.holiday || (e.weekly_off !== '' && e.weekly_off.split(',').includes(String(weekday(date))))) return { ...d, code: d.holiday ? 'H' : 'WO', pay: 1, extra: work, late: 0 };
   const lv = (C.leaves.get(e.id) || []).find((l) => l.from_date <= date && l.to_date >= date);
@@ -146,7 +146,7 @@ function calcPay(e, month, C, adj = {}) {
 const slipRow = (p) => ({ ...p, detail: JSON.parse(p.detail) });
 const locked = (userId, from, to = from) => { const p = get('SELECT month FROM payslips WHERE user_id=? AND month>=? AND month<=? LIMIT 1', userId, from.slice(0, 7), to.slice(0, 7)); if (p) bad(`The ${p.month} payslip is already finalised. Reopen it in Payroll first.`); };
 
-/* ───────── Check-in / check-out ───────── */
+/* ───────── Punch-in / punch-out ───────── */
 const metres = (a, b, c, d) => { const r = Math.PI / 180; const x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2; return Math.round(12742000 * Math.asin(Math.sqrt(x))); };
 // Measured from the employee's own office when one is chosen, otherwise from the nearest one.
 function place(lat, lng, siteId) {
@@ -193,15 +193,15 @@ export function mountHr(app) {
     const today = istDate();
     if (req.body.action === 'in') {
       const row = get('SELECT * FROM attendance WHERE user_id=? AND date=?', e.id, today);
-      if (row?.in_at) bad('You have already checked in today');
+      if (row?.in_at) bad('You have already punched in today');
       locked(e.id, today);
       const data = { ...punchData(req, 'in'), status: null };
       if (row) update('attendance', row.id, data); else insert('attendance', { user_id: e.id, date: today, ...data });
     } else if (req.body.action === 'out') {
-      const row = openRecord(e.id); if (!row) bad('You are not checked in');
+      const row = openRecord(e.id); if (!row) bad('You are not punched in');
       locked(e.id, row.date);
       update('attendance', row.id, punchData(req, 'out'));
-    } else bad('Choose check in or check out');
+    } else bad('Choose punch in or punch out');
   }));
   app.get('/api/hr/me', staff(), h((req) => {
     const month = isMonth(req.query.month) ? req.query.month : istDate().slice(0, 7);
@@ -305,11 +305,11 @@ export function mountHr(app) {
       v[s + '_at'] = t ? istTime(date, t) : null; v[s + '_edited'] = 1;
     }
     const inAt = v.in_at !== undefined ? v.in_at : row?.in_at; let outAt = v.out_at !== undefined ? v.out_at : row?.out_at;
-    if (outAt && !inAt) bad('Enter the check-in time too');
+    if (outAt && !inAt) bad('Enter the punch-in time too');
     if (v.out_at && v.out_at <= inAt) { outAt = v.out_at = istTime(shift(date, 1), b.out_time); } // finished after midnight
-    if (outAt && outAt <= inAt) bad('The check-out is before the check-in');
-    if (outAt && new Date(outAt) > new Date()) bad('The check-out time is in the future');
-    if (inAt && new Date(inAt) > new Date()) bad('The check-in time is in the future');
+    if (outAt && outAt <= inAt) bad('The punch-out is before the punch-in');
+    if (outAt && new Date(outAt) > new Date()) bad('The punch-out time is in the future');
+    if (inAt && new Date(inAt) > new Date()) bad('The punch-in time is in the future');
     if (row) update('attendance', row.id, v); else insert('attendance', { user_id: e.id, date, ...v });
   }));
 
