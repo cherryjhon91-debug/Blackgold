@@ -37,17 +37,19 @@ export const fileUrl = (id, w) => (id ? `${BASE}/api/files/${id}?token=${token.g
 
 // Phone photos are large; shrink them in the browser before upload.
 async function shrink(file, max = 1600) {
-  if (!file.type.startsWith('image/') || file.size < 400 * 1024) return file;
+  const heic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name); // iPhone format that other phones and computers cannot show
+  if (!heic && (!file.type.startsWith('image/') || file.size < 400 * 1024)) return file;
   try {
-    const bmp = await createImageBitmap(file);
+    const bmp = await createImageBitmap(file).catch(() => asImage(file));
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
     return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
-  } catch { return file; }
+  } catch { if (heic) throw new Error('This photo could not be read. Take it again with the camera.'); return file; }
 }
+const asImage = (file) => new Promise((ok, fail) => { const i = new Image(); const url = URL.createObjectURL(file); i.onload = () => { ok(i); setTimeout(() => URL.revokeObjectURL(url), 5000); }; i.onerror = () => { URL.revokeObjectURL(url); fail(new Error('unreadable')); }; i.src = url; });
 export async function uploadFile(file, visibility = 'private') {
   const fd = new FormData();
   fd.append('file', await shrink(file));

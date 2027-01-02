@@ -6,6 +6,7 @@ import { PageHead } from './Admin.jsx';
 import Icon from '../components/icons.jsx';
 import { Badge, Empty, FormModal, KV, Loading, Modal, Stat, Table, act, confirmBox, toast } from '../components/ui.jsx';
 import { api, post, del, useData, uploadFile, fileUrl } from '../lib/api.js';
+import { IOS } from '../lib/ios.js';
 import { inr, fmtDate, fmtDay, cap, today } from '../lib/format.js';
 
 export const CODES = { P: ['Present', 'good'], HD: ['Half day', 'warn'], A: ['Absent', 'crit'], L: ['Paid leave', 'info'], UL: ['Unpaid leave', 'crit'], WO: ['Weekly off', ''], H: ['Holiday', 'gold'], wait: ['Not in yet', 'warn'], before: ['Before records', ''], na: ['Not employed', ''], future: ['', ''] };
@@ -31,10 +32,12 @@ export function MonthPicker({ value, onChange }) {
 }
 
 /* ───────── Punch in / punch out ───────── */
+const BLOCKED = IOS ? 'Location is blocked. On the iPhone open Settings → Privacy & Security → Location Services, turn it on, and choose "While Using" for Safari Websites. Then try again.' : 'Location is blocked. Allow location for this app in your phone or browser settings, then try again.';
 const locate = () => new Promise((resolve, reject) => {
+  if (!window.isSecureContext) { reject(new Error(`This page is not secure, so the phone does not give its location. Open https://${location.hostname}/admin instead.`)); return; }
   if (!navigator.geolocation) { reject(new Error('This device cannot give its location')); return; }
   const ok = (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) });
-  const fail = (e) => reject(new Error(e.code === 1 ? 'Location is blocked. Allow location for this app in your phone or browser settings, then try again.' : 'Could not find your location. Turn on GPS and try again.'));
+  const fail = (e) => reject(new Error(e.code === 1 ? BLOCKED : 'Could not find your location. Turn on GPS and try again.'));
   // Indoors the precise GPS fix can time out; the network position is then used.
   navigator.geolocation.getCurrentPosition(ok, (e) => (e.code === 1 ? fail(e) : navigator.geolocation.getCurrentPosition(ok, fail, { timeout: 15000, maximumAge: 0 })), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 });

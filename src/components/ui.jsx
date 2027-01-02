@@ -90,7 +90,7 @@ export function ExportButton({ name, rows, cols }) {
     const lines = [cols.map(([h]) => cell(h)).join(','), ...rows.map((r) => cols.map(([, k]) => cell(typeof k === 'function' ? k(r) : r[k])).join(','))];
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); // Safari reads the file a moment later
   };
   return <button className="btn" onClick={save} disabled={!rows?.length} title="Download as a sheet for Excel"><Icon name="file" size={16} />Excel</button>;
 }

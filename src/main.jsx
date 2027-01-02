@@ -1,3 +1,4 @@
+import { goSecure } from './lib/ios.js';
 import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
@@ -10,6 +11,7 @@ import { STAFF_APP } from './lib/api.js';
 // The admin console is loaded only when someone opens /admin, keeping the customer site light.
 const Admin = lazy(() => import('./admin/Admin.jsx'));
 
+goSecure();
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>

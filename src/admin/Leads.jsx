@@ -1,3 +1,4 @@
+import { openLink } from '../lib/ios.js';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAdmin, PageHead } from './Admin.jsx';
@@ -81,10 +82,10 @@ function LeadModal({ id, staff, campaigns, edit, onClose }) {
   const save = (patch, msg) => act(async () => { await put(`/leads/${id}`, patch); await reload(); }, msg);
   const addNote = (kind = 'note') => note.trim() && act(async () => { await post(`/leads/${id}/events`, { body: note, kind }); setNote(''); await reload(); });
   const sendWa = async () => {
-    if (!note.trim()) return window.open(waLink(l.phone), '_blank');
+    if (!note.trim()) return openLink(waLink(l.phone));
     // Use the Cloud API when it is set up; otherwise open WhatsApp with the text ready and log it.
     try { await post(`/leads/${id}/whatsapp`, { text: note }); toast('Sent on WhatsApp'); setNote(''); reload(); }
-    catch { window.open(waLink(l.phone, note), '_blank'); addNote('message_out'); }
+    catch { addNote('message_out'); openLink(waLink(l.phone, note)); }
   };
   const book = async () => {
     const r = await post(`/leads/${id}/convert`);
